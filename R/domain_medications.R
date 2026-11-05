@@ -39,18 +39,7 @@ be_bind_rows_fill <- function(rows) {
     return(data.frame(stringsAsFactors = FALSE))
   }
 
-  all_names <- unique(unlist(lapply(rows, names), use.names = FALSE))
-  normalized <- lapply(rows, function(df) {
-    missing_names <- setdiff(all_names, names(df))
-    for (name in missing_names) {
-      df[[name]] <- NA
-    }
-    df[, all_names, drop = FALSE]
-  })
-
-  out <- do.call(rbind, normalized)
-  rownames(out) <- NULL
-  out
+  as.data.frame(data.table::rbindlist(rows, use.names = TRUE, fill = TRUE))
 }
 
 be_medication_codes <- function(x) {
@@ -109,10 +98,7 @@ be_medications_event_key_rows <- function(
   }
 
   output <- scaffold[, c("participant_id", "event_name", "year"), drop = FALSE]
-  event_match <- match(
-    be_key_id_values(output, c("participant_id", "event_name", "year")),
-    be_key_id_values(event_rows, c("participant_id", "event_name", "year"))
-  )
+  event_match <- be_match_key_rows(output, event_rows, be_event_key_columns())
 
   list(
     redcap_df = redcap_df,
@@ -294,21 +280,6 @@ be_build_medications_wide_domain <- function(
     "mh_follow_meds_startstop_v2"
   )
 
-  medication_key_ids <- if (nrow(medication_long)) {
-    be_key_id_values(medication_long, c("participant_id", "event_name", "year"))
-  } else {
-    character()
-  }
-  medication_groups <- if (length(medication_key_ids)) {
-    split(seq_len(nrow(medication_long)), medication_key_ids)
-  } else {
-    list()
-  }
-  output_key_ids <- be_key_id_values(
-    output,
-    c("participant_id", "event_name", "year")
-  )
-
   medication_flag_prefixes <- list(
     depression_meds = c("N06A"),
     hypertensive_meds = c("C02", "C03", "C07", "C08", "C09"),
@@ -318,8 +289,29 @@ be_build_medications_wide_domain <- function(
     diabetes_meds = c("A10"),
     sedative_meds = c("N05C")
   )
+  if (nrow(medication_long)) {
+    flags <- data.table::as.data.table(medication_long)[,
+      lapply(medication_flag_prefixes, function(prefixes) {
+        be_yes_no_flag(be_medication_has_prefix(
+          be_medication_codes(medication_atc),
+          prefixes
+        ))
+      }),
+      by = eval(be_event_key_columns())
+    ]
+    output <- be_attach_keyed_columns(
+      output,
+      as.data.frame(flags),
+      be_event_key_columns(),
+      "medication flags"
+    )
+  }
   for (name in names(medication_flag_prefixes)) {
-    output[[name]] <- "No"
+    output[[name]] <- if (name %in% names(output)) {
+      ifelse(is.na(output[[name]]), "No", output[[name]])
+    } else {
+      "No"
+    }
   }
   output$hypertension <- rep(NA_character_, nrow(output))
   output$dyslipidemia <- rep(NA_character_, nrow(output))
@@ -365,77 +357,49 @@ be_build_medications_wide_domain <- function(
     )
   )
 
-  for (i in seq_along(output_key_ids)) {
-    medication_index <- medication_groups[[output_key_ids[[i]]]]
-    if (!is.null(medication_index)) {
-      medication_rows <- medication_long[medication_index, , drop = FALSE]
-      medication_codes <- be_medication_codes(medication_rows$medication_atc)
-      for (name in names(medication_flag_prefixes)) {
-        output[[name]][i] <- be_yes_no_flag(be_medication_has_prefix(
-          medication_codes,
-          medication_flag_prefixes[[name]]
-        ))
-      }
-
-      instances <- suppressWarnings(as.integer(medication_rows$repeat_instance))
-      fallback_instances <- seq_len(nrow(medication_rows))
-      normalized_instances <- ifelse(
-        is.na(instances),
-        fallback_instances,
-        instances
-      )
-      order_index <- order(normalized_instances)
-      medication_rows <- medication_rows[order_index, , drop = FALSE]
-      normalized_instances <- normalized_instances[order_index]
-
-      for (j in seq_len(nrow(medication_rows))) {
-        suffix <- sprintf("med_%02d", normalized_instances[[j]])
-        for (column in value_columns) {
-          column_name <- paste(column, suffix, sep = "_")
-          if (!column_name %in% names(output)) {
-            output[[column_name]] <- rep(NA_character_, nrow(output))
-          }
-          output[[column_name]][i] <- medication_rows[[column]][[j]]
-        }
-      }
-    }
-
-    output$hypertension[i] <- if (
-      is.na(lying_sys[i]) ||
-        is.na(lying_dia[i])
-    ) {
-      NA_character_
-    } else if (
-      lying_sys[i] >= 140 ||
-        lying_dia[i] >= 90 ||
-        identical(output$hypertensive_meds[i], "Yes")
-    ) {
-      "Yes"
-    } else {
-      "No"
-    }
-
-    output$dyslipidemia[i] <- if (
-      is.na(bloods_chol[i]) ||
-        is.na(bloods_hdl[i]) ||
-        is.na(bloods_ldl[i]) ||
-        is.na(bloods_trig[i]) ||
-        is.na(sex[i])
-    ) {
-      NA_character_
-    } else if (
-      (identical(sex[i], "Male") && bloods_hdl[i] < 1.0) ||
-        (identical(sex[i], "Female") && bloods_hdl[i] < 1.3) ||
-        bloods_chol[i] >= 5.5 ||
-        bloods_ldl[i] >= 3.5 ||
-        bloods_trig[i] >= 2.0 ||
-        identical(output$lipid_meds[i], "Yes")
-    ) {
-      "Yes"
-    } else {
-      "No"
-    }
+  if (nrow(medication_long)) {
+    wide <- be_pivot_repeat_rows(
+      medication_long,
+      be_event_key_columns(),
+      value_columns,
+      "med",
+      duplicate_policy = "last",
+      key_order = output
+    )
+    output <- be_attach_keyed_columns(
+      output,
+      wide,
+      be_event_key_columns(),
+      "medication repeats"
+    )
   }
+  output$hypertension <- ifelse(
+    is.na(lying_sys) | is.na(lying_dia),
+    NA_character_,
+    ifelse(
+      lying_sys >= 140 | lying_dia >= 90 | output$hypertensive_meds == "Yes",
+      "Yes",
+      "No"
+    )
+  )
+  output$dyslipidemia <- ifelse(
+    is.na(bloods_chol) |
+      is.na(bloods_hdl) |
+      is.na(bloods_ldl) |
+      is.na(bloods_trig) |
+      is.na(sex),
+    NA_character_,
+    ifelse(
+      (sex == "Male" & bloods_hdl < 1.0) |
+        (sex == "Female" & bloods_hdl < 1.3) |
+        bloods_chol >= 5.5 |
+        bloods_ldl >= 3.5 |
+        bloods_trig >= 2.0 |
+        output$lipid_meds == "Yes",
+      "Yes",
+      "No"
+    )
+  )
 
   output <- be_drop_empty_columns(output)
   unique(output)

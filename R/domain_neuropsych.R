@@ -207,44 +207,25 @@ be_build_topf_domain <- function(redcap_df, years = NULL) {
     return(data.frame(participant_id = character(), stringsAsFactors = FALSE))
   }
 
-  grouped_rows <- lapply(
-    split(
-      redcap_df,
-      interaction(
-        redcap_df$participant_id,
-        redcap_df$event_name,
-        redcap_df$year,
-        drop = TRUE
-      )
-    ),
-    function(df) {
-      topf <- data.frame(
-        participant_id = df$participant_id[[1]],
-        event_name = df$event_name[[1]],
-        year = df$year[[1]],
-        stringsAsFactors = FALSE
-      )
-
-      if ("topf_date" %in% names(df)) {
-        topf$topf_date <- be_first_nonempty(df$topf_date)
-      }
-
-      if (length(available_topf_fields)) {
-        topf$topf_total_corrected <- be_compute_topf_total_corrected(
-          vapply(
-            available_topf_fields,
-            function(field) as.character(be_first_nonempty(df[[field]])),
-            FUN.VALUE = character(1)
-          )
+  rows <- be_redcap_event_rows(redcap_df) %||%
+    be_reduce_redcap_rows(redcap_df, be_event_key_columns())
+  topf <- rows[,
+    intersect(c(be_event_key_columns(), "topf_date"), names(rows)),
+    drop = FALSE
+  ]
+  if (length(available_topf_fields)) {
+    topf$topf_total_corrected <- vapply(
+      seq_len(nrow(rows)),
+      function(index) {
+        values <- unlist(
+          rows[index, available_topf_fields, drop = FALSE],
+          use.names = FALSE
         )
-      }
-
-      topf
-    }
-  )
-
-  topf <- do.call(rbind, grouped_rows)
-  rownames(topf) <- NULL
+        be_compute_topf_total_corrected(as.character(values))
+      },
+      numeric(1)
+    )
+  }
   topf <- be_drop_empty_columns(topf)
   unique(topf)
 }

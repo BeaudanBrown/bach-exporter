@@ -37,22 +37,14 @@ be_build_mri_domain <- function(
     return(data.frame(participant_id = character(), stringsAsFactors = FALSE))
   }
 
-  grouped_rows <- lapply(
-    split(baseline_rows, baseline_rows$participant_id),
-    function(df) {
-      data.frame(
-        participant_id = df$participant_id[[1]],
-        event_name = df$event_name[[1]],
-        year = df$year[[1]],
-        mri_date = be_first_nonempty(df$mri_date),
-        mri_time = be_first_nonempty(df$mri_time),
-        stringsAsFactors = FALSE
-      )
-    }
+  fields <- intersect(
+    c(be_event_key_columns(), "mri_date", "mri_time"),
+    names(baseline_rows)
   )
-
-  mri <- do.call(rbind, grouped_rows)
-  rownames(mri) <- NULL
+  mri <- be_reduce_redcap_rows(
+    baseline_rows[, fields, drop = FALSE],
+    "participant_id"
+  )
 
   if (is.null(mri_lookup)) {
     mri_lookup <- be_read_mri_lookup(shared_root)

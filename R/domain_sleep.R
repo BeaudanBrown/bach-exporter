@@ -391,36 +391,17 @@ be_read_psg_powerspec_wide <- function(shared_root) {
   }
 
   participant_ids <- unique(reduced$participant_id)
-  powerspec_wide <- data.frame(
-    participant_id = participant_ids,
-    stringsAsFactors = FALSE
-  )
-  match_rows <- match(reduced$participant_id, participant_ids)
-
-  for (i in seq_len(nrow(reduced))) {
-    suffix <- paste(
-      reduced$B[[i]],
-      reduced$CH[[i]],
-      reduced$stage[[i]],
-      sep = "_"
-    )
-    row_index <- match_rows[[i]]
-    if ("PSD" %in% names(reduced)) {
-      column_name <- paste("PSD", suffix, sep = "_")
-      if (!column_name %in% names(powerspec_wide)) {
-        powerspec_wide[[column_name]] <- NA
-      }
-      powerspec_wide[[column_name]][row_index] <- reduced$PSD[[i]]
-    }
-    if ("RELPSD" %in% names(reduced)) {
-      column_name <- paste("RELPSD", suffix, sep = "_")
-      if (!column_name %in% names(powerspec_wide)) {
-        powerspec_wide[[column_name]] <- NA
-      }
-      powerspec_wide[[column_name]][row_index] <- reduced$RELPSD[[i]]
-    }
+  values <- intersect(c("PSD", "RELPSD"), names(reduced))
+  if (!length(values)) {
+    return(data.frame(participant_id = participant_ids))
   }
-
+  table <- data.table::as.data.table(reduced)
+  table[, .column := paste(B, CH, stage, sep = "_")]
+  wide <- be_pivot_named_columns(table, "participant_id", ".column", values)
+  powerspec_wide <- as.data.frame(wide[match(
+    participant_ids,
+    wide$participant_id
+  )])
   powerspec_wide <- be_drop_empty_columns(powerspec_wide)
   unique(powerspec_wide)
 }
@@ -600,56 +581,15 @@ be_build_psg_sleepmed_domain <- function(redcap_df, years = NULL) {
     stringsAsFactors = FALSE
   )
 
-  grouped <- split(
+  keys <- be_event_key_columns()
+  values <- setdiff(names(result), c(keys, "repeat_instance"))
+  wide <- be_pivot_repeat_rows(
     result,
-    interaction(
-      result$participant_id,
-      result$event_name,
-      result$year,
-      drop = TRUE
-    )
+    keys,
+    values,
+    "med_psg",
+    duplicate_policy = "last"
   )
-
-  wide_rows <- lapply(grouped, function(medication_rows) {
-    key <- medication_rows[
-      1,
-      c("participant_id", "event_name", "year"),
-      drop = FALSE
-    ]
-    row <- list(
-      participant_id = key$participant_id[[1]],
-      event_name = key$event_name[[1]],
-      year = key$year[[1]]
-    )
-
-    instances <- suppressWarnings(as.integer(medication_rows$repeat_instance))
-    fallback_instances <- seq_len(nrow(medication_rows))
-    normalized_instances <- ifelse(
-      is.na(instances),
-      fallback_instances,
-      instances
-    )
-    order_index <- order(normalized_instances)
-    medication_rows <- medication_rows[order_index, , drop = FALSE]
-    normalized_instances <- normalized_instances[order_index]
-
-    value_columns <- setdiff(
-      names(medication_rows),
-      c("participant_id", "event_name", "year", "repeat_instance")
-    )
-    for (i in seq_len(nrow(medication_rows))) {
-      suffix <- sprintf("med_psg_%02d", normalized_instances[[i]])
-      for (column in value_columns) {
-        row[[paste(column, suffix, sep = "_")]] <- medication_rows[[column]][[
-          i
-        ]]
-      }
-    }
-
-    as.data.frame(row, stringsAsFactors = FALSE)
-  })
-
-  wide <- be_bind_rows_fill(wide_rows)
   wide <- be_drop_empty_columns(wide)
   unique(wide)
 }

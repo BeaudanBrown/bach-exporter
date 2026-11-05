@@ -417,18 +417,7 @@ be_build_medical_history_domain <- function(redcap_df, years = NULL) {
     use.names = TRUE
   )
   source_fields <- source_fields[!duplicated(names(source_fields))]
-  all_columns <- unique(unlist(lapply(pieces, names), use.names = FALSE))
-  pieces <- lapply(
-    pieces,
-    function(df) {
-      missing_columns <- setdiff(all_columns, names(df))
-      for (column in missing_columns) {
-        df[[column]] <- NA
-      }
-      df[, all_columns, drop = FALSE]
-    }
-  )
-  out <- do.call(rbind, pieces)
+  out <- be_bind_rows_fill(pieces)
 
   rownames(out) <- NULL
   out <- be_drop_empty_columns(out)

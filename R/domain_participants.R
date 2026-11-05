@@ -49,37 +49,33 @@ be_build_core_scaffold_domain <- function(redcap_df, years = NULL) {
     return(data.frame(participant_id = character(), stringsAsFactors = FALSE))
   }
 
-  grouped_rows <- lapply(
-    split(
-      redcap_df,
-      interaction(
-        redcap_df$participant_id,
-        redcap_df$event_name,
-        redcap_df$year,
-        drop = TRUE
-      )
-    ),
-    function(df) {
-      data.frame(
-        participant_id = df$participant_id[[1]],
-        subject_id = df$participant_id[[1]],
-        event_name = df$event_name[[1]],
-        session = df$event_name[[1]],
-        year = df$year[[1]],
-        session_date = be_first_nonempty(be_coalesce_columns(
-          df,
-          c("pa_date", "pp_date")
-        )),
-        stringsAsFactors = FALSE
-      )
-    }
+  table <- data.table::as.data.table(redcap_df[,
+    be_event_key_columns(),
+    drop = FALSE
+  ])
+  data.table::set(
+    table,
+    j = "session_date",
+    value = be_coalesce_columns(redcap_df, c("pa_date", "pp_date"))
   )
-
-  scaffold <- do.call(rbind, grouped_rows)
-
-  scaffold <- be_drop_empty_columns(scaffold)
-  rownames(scaffold) <- NULL
-  scaffold
+  table <- table[,
+    list(session_date = be_first_nonempty(session_date)),
+    by = eval(be_event_key_columns())
+  ]
+  data.table::setorderv(table, rev(be_event_key_columns()), na.last = TRUE)
+  table[, `:=`(subject_id = participant_id, session = event_name)]
+  data.table::setcolorder(
+    table,
+    c(
+      "participant_id",
+      "subject_id",
+      "event_name",
+      "session",
+      "year",
+      "session_date"
+    )
+  )
+  be_drop_empty_columns(as.data.frame(table))
 }
 
 be_baseline_demographics <- function(redcap_df) {
@@ -102,25 +98,19 @@ be_baseline_demographics <- function(redcap_df) {
     names(baseline_rows)
   )
 
-  demographic_rows <- lapply(
-    split(baseline_rows, baseline_rows$participant_id),
-    function(df) {
-      values <- lapply(
-        df[, demographic_fields, drop = FALSE],
-        be_first_nonempty
-      )
-      values$participant_id <- df$participant_id[[1]]
-      values
-    }
-  )
-
-  demographics <- do.call(
-    rbind,
-    lapply(demographic_rows, function(row) {
-      as.data.frame(row, stringsAsFactors = FALSE)
-    })
-  )
-  rownames(demographics) <- NULL
+  table <- data.table::as.data.table(baseline_rows)
+  demographics <- if (length(demographic_fields)) {
+    table[,
+      lapply(.SD, be_first_nonempty),
+      by = "participant_id",
+      .SDcols = demographic_fields
+    ]
+  } else {
+    unique(table[, "participant_id", with = FALSE])
+  }
+  data.table::setorderv(demographics, "participant_id")
+  data.table::setcolorder(demographics, c(demographic_fields, "participant_id"))
+  demographics <- as.data.frame(demographics)
 
   if ("highest_education" %in% names(demographics)) {
     missing_education <- !("education" %in% names(demographics)) |

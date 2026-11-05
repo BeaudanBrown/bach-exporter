@@ -97,20 +97,16 @@ be_build_biomarkers_participant_wide <- function(biomarkers) {
     c("participant_id", "sampletype")
   )
   participant_ids <- unique(reduced$participant_id)
-  wide <- data.frame(participant_id = participant_ids, stringsAsFactors = FALSE)
-  match_rows <- match(reduced$participant_id, participant_ids)
-
-  for (sampletype in sort(unique(reduced$sampletype))) {
-    sample_rows <- reduced$sampletype == sampletype
-    sample_index <- match_rows[sample_rows]
-
-    for (output_name in names(available_fields)) {
-      source_name <- available_fields[[output_name]]
-      column_name <- paste(output_name, sampletype, sep = "_")
-      wide[[column_name]] <- NA
-      wide[[column_name]][sample_index] <- reduced[[source_name]][sample_rows]
-    }
-  }
+  table <- data.table::as.data.table(reduced)
+  data.table::setnames(table, unname(available_fields), names(available_fields))
+  wide <- be_pivot_named_columns(
+    table,
+    "participant_id",
+    "sampletype",
+    names(available_fields),
+    levels = sort(unique(reduced$sampletype))
+  )
+  wide <- as.data.frame(wide[match(participant_ids, wide$participant_id)])
 
   ab40_plasma <- suppressWarnings(as.numeric(
     wide$ab40_mean_conc_plasma %||% NA

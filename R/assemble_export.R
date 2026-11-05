@@ -104,7 +104,9 @@ be_reduce_redcap_rows <- function(df, key_columns) {
 
   table <- data.table::copy(data.table::as.data.table(df))
   value_columns <- setdiff(names(table), key_columns)
-  if (anyDuplicated(table, by = key_columns)) {
+  if (!length(value_columns)) {
+    table <- unique(table, by = key_columns)
+  } else if (anyDuplicated(table, by = key_columns)) {
     table <- table[,
       lapply(.SD, be_first_nonempty),
       by = key_columns,
@@ -193,20 +195,6 @@ be_standardize_participant_domain <- function(domain_df) {
     c(key_columns, setdiff(names(domain_df), key_columns)),
     drop = FALSE
   ]
-}
-
-be_key_id_values <- function(df, key_columns) {
-  if (!nrow(df)) {
-    return(character())
-  }
-
-  apply(
-    df[, key_columns, drop = FALSE],
-    1,
-    function(row) {
-      paste(ifelse(is.na(row), "<NA>", as.character(row)), collapse = "\r")
-    }
-  )
 }
 
 be_unique_key_rows <- function(df, key_columns) {
@@ -757,24 +745,6 @@ be_finalize_export_output <- function(output, scaffold) {
   }
 
   output
-}
-
-be_export_label_key <- function(df, key_columns) {
-  if (is.null(df) || !nrow(df) || !all(key_columns %in% names(df))) {
-    return(character())
-  }
-
-  do.call(
-    paste,
-    c(
-      lapply(df[key_columns], function(column) {
-        values <- as.character(column)
-        values[is.na(values)] <- "<NA>"
-        values
-      }),
-      sep = "\r"
-    )
-  )
 }
 
 be_has_export_label_value <- function(values) {
