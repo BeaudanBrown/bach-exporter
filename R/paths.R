@@ -53,6 +53,13 @@ be_local_log_dir <- function() {
   path
 }
 
+be_publication_backup_path <- function(destination) {
+  file.path(
+    dirname(destination),
+    paste0(".bach-backup-", basename(destination))
+  )
+}
+
 be_cache_key_for_string <- function(value, prefix, empty = prefix) {
   value <- as.character(value %||% "")
   if (!nzchar(value)) {

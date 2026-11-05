@@ -10,9 +10,29 @@ main <- function() {
   on.exit(unlink(workspace, recursive = TRUE), add = TRUE)
   library_path <- file.path(workspace, "library")
   dir.create(library_path)
+  # Install only the release whitelist, never local data/ or ignored exports.
+  release_tools <- new.env(parent = globalenv())
+  for (path in sort(list.files(
+    file.path(repo_root, "R"),
+    pattern = "[.]R$",
+    full.names = TRUE
+  ))) {
+    sys.source(path, envir = release_tools)
+  }
+  source_bundle <- file.path(workspace, "source")
+  release_tools$be_stage_shared_app(
+    source_bundle,
+    repo_root,
+    build_id = "installed-check",
+    include_side_data = FALSE
+  )
   callr::rcmd(
     "INSTALL",
-    c("--no-multiarch", paste0("--library=", library_path), repo_root),
+    c(
+      "--no-multiarch",
+      paste0("--library=", library_path),
+      file.path(source_bundle, "app")
+    ),
     show = TRUE,
     fail_on_status = TRUE
   )
@@ -50,6 +70,7 @@ main <- function() {
           setwd(workspace)
           api <- asNamespace("bachExporter")
           options(
+            warn = 2,
             bachExporter.local_cache_dir = file.path(
               workspace,
               paste0("cache-", workers)

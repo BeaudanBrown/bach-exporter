@@ -540,6 +540,20 @@ be_resolve_admin_shared_root <- function(
   normalizePath(resolved, winslash = "/", mustWork = FALSE)
 }
 
+be_release_tree_versions <- function(root) {
+  paths <- sort(list.files(
+    root,
+    recursive = TRUE,
+    full.names = TRUE,
+    all.files = TRUE,
+    no.. = TRUE
+  ))
+  relative <- substring(paths, nchar(root) + 2L)
+  # Re-staging identical code can legitimately update build timestamps.
+  keep <- relative != "manifest.json"
+  stats::setNames(unname(tools::md5sum(paths[keep])), relative[keep])
+}
+
 be_publish_shared_app <- function(
   staged_root,
   shared_root = NULL,
@@ -557,10 +571,8 @@ be_publish_shared_app <- function(
 
   shared_root <- be_resolve_admin_shared_root(shared_root)
   target_app_root <- be_deployed_app_root(shared_root)
-  temp_root <- file.path(
-    shared_root,
-    sprintf(".deploy-%s", staged_validation$paths$build_id)
-  )
+  temp_root <- tempfile(".deploy-", tmpdir = shared_root)
+  on.exit(unlink(temp_root, recursive = TRUE), add = TRUE)
 
   dir.create(shared_root, recursive = TRUE, showWarnings = FALSE)
   dir.create(
@@ -623,140 +635,55 @@ be_publish_shared_app <- function(
     stop(candidate_validation$message, call. = FALSE)
   }
 
-  previous_build_id <- be_read_build_id(shared_root)
-  if (dir.exists(target_app_root) || file.exists(target_app_root)) {
-    if (!isTRUE(overwrite)) {
-      unlink(temp_root, recursive = TRUE, force = TRUE)
+  previous_build_id <- NULL
+  preflight <- function() {
+    previous_build_id <<- be_read_build_id(shared_root)
+    if (file.exists(target_app_root) && !isTRUE(overwrite)) {
+      stop("Shared app already exists: ", target_app_root, call. = FALSE)
+    }
+    if (
+      identical(previous_build_id, staged_validation$paths$build_id) &&
+        !identical(
+          be_release_tree_versions(target_app_root),
+          be_release_tree_versions(be_deployed_app_root(temp_root))
+        )
+    ) {
       stop(
-        sprintf("Shared app already exists: %s", target_app_root),
+        "A published build ID cannot identify different code. Choose a new build ID.",
         call. = FALSE
       )
     }
-
-    unlink(target_app_root, recursive = TRUE, force = TRUE)
   }
-
-  if (!file.rename(be_deployed_app_root(temp_root), target_app_root)) {
-    unlink(temp_root, recursive = TRUE, force = TRUE)
-    stop(
-      "Failed to move validated app bundle into the shared root.",
-      call. = FALSE
-    )
-  }
-  if (file.exists(be_shared_launcher_path(shared_root))) {
-    unlink(be_shared_launcher_path(shared_root), force = TRUE)
-  }
-  dir.create(
-    dirname(be_shared_launcher_path(shared_root)),
-    recursive = TRUE,
-    showWarnings = FALSE
+  candidates <- c(
+    "app",
+    "launcher/launch_bach_exporter.R",
+    "launcher/Launch-BACH-Exporter.ps1",
+    "Launch BACH Exporter - Windows.cmd",
+    "Launch BACH Exporter - macOS.command",
+    "side-data"
   )
-  if (
-    !file.rename(
-      be_shared_launcher_path(temp_root),
-      be_shared_launcher_path(shared_root)
-    )
-  ) {
-    unlink(temp_root, recursive = TRUE, force = TRUE)
-    stop(
-      "Failed to move launch script into the shared root.",
-      call. = FALSE
-    )
-  }
-  if (file.exists(be_shared_windows_launcher_path(temp_root))) {
-    if (file.exists(be_shared_windows_launcher_path(shared_root))) {
-      unlink(be_shared_windows_launcher_path(shared_root), force = TRUE)
-    }
-    if (
-      !file.rename(
-        be_shared_windows_launcher_path(temp_root),
-        be_shared_windows_launcher_path(shared_root)
+  components <- candidates[file.exists(file.path(temp_root, candidates))]
+  active_validation <- be_publish_files(
+    file.path(temp_root, components),
+    file.path(shared_root, components),
+    preflight = preflight,
+    validate = function() {
+      validation <- be_validate_release_contract(
+        shared_root,
+        allow_dev = FALSE,
+        allow_publication = TRUE
       )
-    ) {
-      unlink(temp_root, recursive = TRUE, force = TRUE)
-      stop(
-        "Failed to move Windows launch script into the shared root.",
-        call. = FALSE
-      )
+      if (!isTRUE(validation$ok)) {
+        stop(validation$message, call. = FALSE)
+      }
+      validation
     }
-  }
-  if (file.exists(be_shared_windows_user_launcher_path(temp_root))) {
-    if (file.exists(be_shared_windows_user_launcher_path(shared_root))) {
-      unlink(be_shared_windows_user_launcher_path(shared_root), force = TRUE)
-    }
-    if (
-      !file.rename(
-        be_shared_windows_user_launcher_path(temp_root),
-        be_shared_windows_user_launcher_path(shared_root)
-      )
-    ) {
-      unlink(temp_root, recursive = TRUE, force = TRUE)
-      stop(
-        "Failed to move Windows user launcher into the shared root.",
-        call. = FALSE
-      )
-    }
-  }
-  if (file.exists(be_shared_macos_user_launcher_path(temp_root))) {
-    if (file.exists(be_shared_macos_user_launcher_path(shared_root))) {
-      unlink(be_shared_macos_user_launcher_path(shared_root), force = TRUE)
-    }
-    if (
-      !file.rename(
-        be_shared_macos_user_launcher_path(temp_root),
-        be_shared_macos_user_launcher_path(shared_root)
-      )
-    ) {
-      unlink(temp_root, recursive = TRUE, force = TRUE)
-      stop(
-        "Failed to move macOS user launcher into the shared root.",
-        call. = FALSE
-      )
-    }
-    suppressWarnings(Sys.chmod(
-      be_shared_macos_user_launcher_path(shared_root),
-      mode = "755",
-      use_umask = FALSE
-    ))
-  }
-
-  legacy_root_launchers <- c(
-    file.path(shared_root, "launch_bach_exporter.R"),
-    file.path(shared_root, "Launch-BACH-Exporter.ps1")
   )
-  unlink(
-    legacy_root_launchers[file.exists(legacy_root_launchers)],
-    force = TRUE
-  )
-
-  if (dir.exists(be_release_side_data_root(temp_root))) {
-    unlink(
-      be_release_side_data_root(shared_root),
-      recursive = TRUE,
-      force = TRUE
-    )
-    if (
-      !file.rename(
-        be_release_side_data_root(temp_root),
-        be_release_side_data_root(shared_root)
-      )
-    ) {
-      unlink(temp_root, recursive = TRUE, force = TRUE)
-      stop(
-        "Failed to move shared side-data into the shared root.",
-        call. = FALSE
-      )
-    }
-  }
-  unlink(temp_root, recursive = TRUE, force = TRUE)
-
-  active_validation <- be_validate_release_contract(
+  legacy <- file.path(
     shared_root,
-    allow_dev = FALSE
+    c("launch_bach_exporter.R", "Launch-BACH-Exporter.ps1")
   )
-  if (!isTRUE(active_validation$ok)) {
-    stop(active_validation$message, call. = FALSE)
-  }
+  unlink(legacy[file.exists(legacy)], force = TRUE)
 
   invisible(list(
     shared_root = shared_root,

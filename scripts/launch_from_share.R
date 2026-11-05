@@ -19,6 +19,8 @@ launch_from_share <- function(shared_root) {
     stop(validation$message, call. = FALSE)
   }
   paths <- validation$paths
+  pinned <- be_pin_release_sources(paths$app_root)
+  on.exit(pinned$cleanup(), add = TRUE)
 
   local_library <- be_local_library_dir(paths$build_id)
   .libPaths(unique(c(local_library, .libPaths())))
@@ -32,7 +34,7 @@ launch_from_share <- function(shared_root) {
     "restore_dependencies",
     be_restore_release_dependencies
   )(
-    release_root = paths$app_root,
+    release_root = pinned$root,
     release_id = paths$build_id,
     library_dir = local_library
   )
@@ -40,11 +42,32 @@ launch_from_share <- function(shared_root) {
     "install_package",
     be_install_release_package
   )(
-    release_root = paths$app_root,
+    release_root = pinned$root,
     release_id = paths$build_id,
     library_dir = local_library,
     package_name = validation$package$package
   )
+  current <- be_validate_release_contract(shared_root)
+  if (
+    !isTRUE(current$ok) || !identical(current$paths$build_id, paths$build_id)
+  ) {
+    stop(
+      "The shared app changed during launch. Retry the launcher.",
+      call. = FALSE
+    )
+  }
+  previous_options <- options(
+    bachExporter.active_release = list(
+      shared_root = normalizePath(
+        shared_root,
+        winslash = "/",
+        mustWork = FALSE
+      ),
+      build_id = paths$build_id,
+      library_dir = local_library
+    )
+  )
+  on.exit(options(previous_options), add = TRUE)
   be_release_runtime_hook(
     "launch_app",
     be_launch_installed_release_app

@@ -761,6 +761,12 @@ be_launcher_preflight_shared_root <- function(shared_root) {
     ))
   }
 
+  if (dir.exists(file.path(shared_root, ".bach-backup-app"))) {
+    return(list(
+      ok = FALSE,
+      message = "Shared app publication is in progress or needs administrator recovery."
+    ))
+  }
   app_root <- file.path(shared_root, "app")
   if (dir.exists(app_root)) {
     required_files <- c(

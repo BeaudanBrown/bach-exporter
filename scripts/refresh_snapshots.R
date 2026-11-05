@@ -1,4 +1,5 @@
 source("R/paths.R")
+source("R/publication.R")
 source("R/table_contracts.R")
 source("R/source_snapshots.R")
 source("R/exclusions.R")

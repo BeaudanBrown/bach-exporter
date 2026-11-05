@@ -1,6 +1,39 @@
 # Content identities, not modification times, define reusable external inputs.
 # Missing optional files have an identity too, so creation/removal invalidates
 # their consumers. Hashes contain no participant values or exclusions rules.
+be_assert_export_generation <- function(shared_root) {
+  destinations <- file.path(
+    shared_root,
+    c("app", "snapshots/redcap", "snapshots/redcap/schema")
+  )
+  pending <- vapply(
+    destinations,
+    function(path) dir.exists(be_publication_backup_path(path)),
+    logical(1)
+  )
+  if (any(pending)) {
+    stop(
+      "Shared data or app publication is in progress or needs administrator recovery. Retry after publication completes.",
+      call. = FALSE
+    )
+  }
+  active <- getOption("bachExporter.active_release", NULL)
+  if (
+    !is.null(active) &&
+      identical(
+        normalizePath(shared_root, winslash = "/", mustWork = FALSE),
+        active$shared_root
+      ) &&
+      !identical(be_read_build_id(shared_root), active$build_id)
+  ) {
+    stop(
+      "The shared app has been updated. Close and relaunch the exporter before exporting.",
+      call. = FALSE
+    )
+  }
+  invisible(TRUE)
+}
+
 be_input_version <- function(path) {
   if (is.null(path) || !nzchar(path)) {
     return(list(path = NULL, md5 = NULL))

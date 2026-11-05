@@ -65,9 +65,6 @@ run_export <- function(
       )
 
       final_output <- spec$output$path
-      dir.create(dirname(final_output), recursive = TRUE, showWarnings = FALSE)
-      be_write_csv(pipeline_result$export_df, final_output)
-
       completed_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
       manifest <- be_finalize_export_manifest(
         manifest = pipeline_result$manifest,
@@ -79,11 +76,10 @@ run_export <- function(
         row_count = nrow(pipeline_result$export_df)
       )
       manifest_path <- paste0(final_output, ".manifest.json")
-      jsonlite::write_json(
+      manifest <- be_publish_export(
+        pipeline_result$export_df,
         manifest,
-        path = manifest_path,
-        auto_unbox = TRUE,
-        pretty = TRUE
+        final_output
       )
 
       be_append_export_log(

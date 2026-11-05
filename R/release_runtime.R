@@ -91,7 +91,11 @@ be_validate_release_files <- function(release_root, release_id = "dev") {
   )
 }
 
-be_validate_release_contract <- function(shared_root, allow_dev = TRUE) {
+be_validate_release_contract <- function(
+  shared_root,
+  allow_dev = TRUE,
+  allow_publication = FALSE
+) {
   if (is.null(shared_root) || !nzchar(shared_root)) {
     return(list(ok = FALSE, message = "Shared root path is empty."))
   }
@@ -100,6 +104,15 @@ be_validate_release_contract <- function(shared_root, allow_dev = TRUE) {
     return(list(ok = FALSE, message = "Shared root directory does not exist."))
   }
 
+  if (
+    !isTRUE(allow_publication) &&
+      dir.exists(be_publication_backup_path(file.path(shared_root, "app")))
+  ) {
+    return(list(
+      ok = FALSE,
+      message = "Shared app publication is in progress or needs administrator recovery. Retry after publication completes."
+    ))
+  }
   paths <- be_shared_paths(shared_root)
   validation_id <- if (isTRUE(paths$is_dev)) {
     "dev"
@@ -396,6 +409,64 @@ be_restore_release_dependencies <- function(
   invisible(TRUE)
 }
 
+be_pin_release_sources <- function(app_root) {
+  selected <- c(
+    "DESCRIPTION",
+    "NAMESPACE",
+    "renv.lock",
+    "_targets.R",
+    "app.R",
+    "R",
+    "inst",
+    "scripts",
+    "manifest.json"
+  )
+  versions <- function(root) {
+    entries <- file.path(root, selected)
+    entries <- entries[file.exists(entries)]
+    files <- sort(unlist(
+      lapply(entries, function(path) {
+        if (dir.exists(path)) {
+          list.files(
+            path,
+            recursive = TRUE,
+            all.files = TRUE,
+            full.names = TRUE,
+            no.. = TRUE
+          )
+        } else {
+          path
+        }
+      }),
+      use.names = FALSE
+    ))
+    stats::setNames(
+      unname(tools::md5sum(files)),
+      substring(files, nchar(root) + 2L)
+    )
+  }
+  before <- versions(app_root)
+  staging <- tempfile("bach-release-source-")
+  dir.create(staging)
+  complete <- FALSE
+  on.exit(if (!complete) unlink(staging, recursive = TRUE), add = TRUE)
+  entries <- file.path(app_root, selected)
+  entries <- entries[file.exists(entries)]
+  if (
+    !length(before) ||
+      !all(file.copy(entries, staging, recursive = TRUE, copy.mode = TRUE)) ||
+      !identical(before, versions(staging)) ||
+      !identical(before, versions(app_root))
+  ) {
+    stop(
+      "The shared app changed while preparing its local source copy. Retry the launcher.",
+      call. = FALSE
+    )
+  }
+  complete <- TRUE
+  list(root = staging, cleanup = function() unlink(staging, recursive = TRUE))
+}
+
 be_install_release_package <- function(
   release_root,
   release_id,
@@ -448,6 +519,25 @@ be_release_run_app_fn <- function(package_name) {
 }
 
 be_launch_installed_release_app <- function(package_name, shared_root) {
+  active <- getOption("bachExporter.active_release", NULL)
+  if (isNamespaceLoaded(package_name) && !is.null(active$library_dir)) {
+    loaded <- normalizePath(
+      getNamespaceInfo(asNamespace(package_name), "path"),
+      winslash = "/",
+      mustWork = FALSE
+    )
+    expected <- normalizePath(
+      file.path(active$library_dir, package_name),
+      winslash = "/",
+      mustWork = FALSE
+    )
+    if (!identical(loaded, expected)) {
+      stop(
+        "A different exporter build is already loaded. Restart R before launching this build.",
+        call. = FALSE
+      )
+    }
+  }
   if (!requireNamespace(package_name, quietly = TRUE)) {
     stop(
       "Installed release package could not be loaded from the local library.",

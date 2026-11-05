@@ -1,4 +1,5 @@
 source("R/paths.R")
+source("R/publication.R")
 source("R/release_runtime.R")
 source("R/source_refresh_admin.R")
 source("R/release_management.R")

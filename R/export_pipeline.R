@@ -192,7 +192,8 @@ be_write_export_targets_script <- function(
   project_root = getwd(),
   parallel_workers = be_default_export_parallel_workers(),
   prefer_package = isNamespace(be_export_targets_parent_environment()),
-  prefer_project_sources = !identical(Sys.getenv("TESTTHAT"), "true")
+  prefer_project_sources = !isTRUE(prefer_package) &&
+    !identical(Sys.getenv("TESTTHAT"), "true")
 ) {
   quote_r_string <- function(value) {
     encodeString(as.character(value), quote = "\"")
@@ -333,6 +334,7 @@ be_run_export_pipeline <- function(
   dir.create(targets_dir, recursive = TRUE, showWarnings = FALSE)
   lock <- be_acquire_export_lock(file.path(targets_dir, "export.lock"))
   on.exit(filelock::unlock(lock), add = TRUE)
+  be_assert_export_generation(shared_root)
 
   script_path <- be_targets_script_path(targets_dir)
   store_path <- be_targets_store_path(targets_dir)
@@ -437,6 +439,7 @@ be_run_export_pipeline <- function(
   }
 
   manifest <- targets::tar_read(export_manifest, store = store_path)
+  be_assert_export_generation(shared_root)
   be_assert_input_versions(manifest$input_versions)
 
   list(

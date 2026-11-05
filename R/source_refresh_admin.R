@@ -589,6 +589,26 @@ be_admin_collect_records_snapshot <- function(
   records_snapshot
 }
 
+be_copy_snapshot_auxiliary <- function(from, to) {
+  dir.create(to, recursive = TRUE, showWarnings = FALSE)
+  auxiliary <- list.files(
+    from,
+    all.files = TRUE,
+    no.. = TRUE,
+    full.names = TRUE
+  )
+  auxiliary <- auxiliary[
+    !basename(auxiliary) %in% c("raw.csv", "labels.csv", "metadata.json")
+  ]
+  if (
+    length(auxiliary) &&
+      !all(file.copy(auxiliary, to, recursive = TRUE, copy.mode = TRUE))
+  ) {
+    stop("Cannot stage snapshot auxiliary files.", call. = FALSE)
+  }
+  invisible(to)
+}
+
 be_admin_write_records_snapshot <- function(
   config,
   records_snapshot,
@@ -605,7 +625,17 @@ be_admin_write_records_snapshot <- function(
     stop(sprintf("Unsupported snapshot family: %s", family), call. = FALSE)
   )
   target_dir <- paths$redcap_dir %||% paths$psg_dir
-  dir.create(target_dir, recursive = TRUE, showWarnings = FALSE)
+  dir.create(dirname(target_dir), recursive = TRUE, showWarnings = FALSE)
+  staged_dir <- tempfile(paste0(".", family, "-"), tmpdir = dirname(target_dir))
+  dir.create(staged_dir)
+  on.exit(unlink(staged_dir, recursive = TRUE), add = TRUE)
+  be_copy_snapshot_auxiliary(target_dir, staged_dir)
+  published_paths <- paths
+  for (name in c("raw", "labels", "metadata")) {
+    if (!is.null(paths[[name]])) {
+      paths[[name]] <- file.path(staged_dir, basename(paths[[name]]))
+    }
+  }
 
   be_write_csv(records_snapshot$raw, paths$raw)
   if (!is.null(records_snapshot$labels)) {
@@ -629,7 +659,13 @@ be_admin_write_records_snapshot <- function(
       Negate(is.null),
       list(
         raw = basename(paths$raw),
-        labels = if (!is.null(paths$labels)) basename(paths$labels) else NULL
+        labels = if (
+          !is.null(records_snapshot$labels) && !is.null(paths$labels)
+        ) {
+          basename(paths$labels)
+        } else {
+          NULL
+        }
       )
     ),
     counts = list(
@@ -672,7 +708,8 @@ be_admin_write_records_snapshot <- function(
     null = "null"
   )
 
-  invisible(list(paths = paths, metadata = metadata))
+  be_publish_files(staged_dir, target_dir)
+  invisible(list(paths = published_paths, metadata = metadata))
 }
 
 be_admin_write_snapshot_index <- function(
@@ -754,6 +791,28 @@ be_admin_execute_refresh <- function(
   unlocker = be_admin_unlock_connections,
   psg_unlocker = be_admin_unlock_psg_connection
 ) {
+  dir.create(config$shared_root, recursive = TRUE, showWarnings = FALSE)
+  lock <- filelock::lock(
+    file.path(config$shared_root, ".snapshot-refresh.lock"),
+    timeout = 0
+  )
+  if (is.null(lock)) {
+    stop("Another snapshot refresh is running.", call. = FALSE)
+  }
+  on.exit(filelock::unlock(lock), add = TRUE)
+  staging <- tempfile(".snapshot-refresh-", tmpdir = config$shared_root)
+  dir.create(staging)
+  on.exit(unlink(staging, recursive = TRUE), add = TRUE)
+  write_config <- config
+  write_config$shared_root <- staging
+  if (!isTRUE(config$schema_snapshot_only)) {
+    for (family in c("redcap", "psg")) {
+      be_copy_snapshot_auxiliary(
+        file.path(config$shared_root, "snapshots", family),
+        file.path(staging, "snapshots", family)
+      )
+    }
+  }
   unlocker(config, envir = envir)
   psg_unlocker(config, envir = envir)
 
@@ -763,7 +822,7 @@ be_admin_execute_refresh <- function(
     api = api
   )
   schema_result <- be_admin_write_schema_snapshot(
-    config = config,
+    config = write_config,
     schema_snapshot = schema_snapshot,
     snapshot_time = snapshot_time
   )
@@ -779,7 +838,7 @@ be_admin_execute_refresh <- function(
       include_labels = TRUE
     )
     records_result <- be_admin_write_records_snapshot(
-      config = config,
+      config = write_config,
       records_snapshot = records_snapshot,
       schema_result = schema_result,
       snapshot_time = snapshot_time,
@@ -795,7 +854,7 @@ be_admin_execute_refresh <- function(
       include_labels = FALSE
     )
     psg_result <- be_admin_write_records_snapshot(
-      config = config,
+      config = write_config,
       records_snapshot = psg_snapshot,
       snapshot_time = snapshot_time,
       family = "psg",
@@ -805,12 +864,35 @@ be_admin_execute_refresh <- function(
   }
 
   index_result <- be_admin_write_snapshot_index(
-    config = config,
+    config = write_config,
     schema_result = schema_result,
     records_result = records_result,
     psg_result = psg_result,
     snapshot_time = snapshot_time
   )
+  components <- c(
+    if (isTRUE(config$schema_snapshot_only)) {
+      "redcap/schema"
+    } else {
+      c("redcap", "psg")
+    },
+    "sidecars/snapshot-index.json"
+  )
+  be_publish_files(
+    file.path(staging, "snapshots", components),
+    file.path(config$shared_root, "snapshots", components)
+  )
+  published_path <- function(path) {
+    paste0(config$shared_root, substring(path, nchar(staging) + 1L))
+  }
+  schema_result$paths <- lapply(schema_result$paths, published_path)
+  if (!is.null(records_result)) {
+    records_result$paths <- lapply(records_result$paths, published_path)
+  }
+  if (!is.null(psg_result)) {
+    psg_result$paths <- lapply(psg_result$paths, published_path)
+  }
+  index_result$path <- published_path(index_result$path)
 
   invisible(list(
     schema = schema_result,
