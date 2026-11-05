@@ -13,6 +13,13 @@ test_that("CSV processing preserves textual identities and quoted values", {
   expect_equal(output, input)
 })
 
+test_that("CSV parsing preserves unquoted text whitespace like the reference reader", {
+  path <- tempfile(fileext = ".csv")
+  on.exit(unlink(path))
+  writeLines(c("note,value", "  spaced  ,1", "plain,2"), path)
+  expect_equal(be_read_csv(path), utils::read.csv(path, check.names = FALSE))
+})
+
 test_that("masking returns explicit audit and never mutates shared data.tables", {
   input <- data.table::data.table(idno = c("001", "002"), score = c(10, 20))
   original <- data.table::copy(input)

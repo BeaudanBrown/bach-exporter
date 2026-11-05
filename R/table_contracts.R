@@ -5,6 +5,7 @@ be_read_csv <- function(path, col_classes = NULL) {
     file = path,
     header = TRUE,
     blank.lines.skip = TRUE,
+    strip.white = FALSE,
     colClasses = "character",
     na.strings = "NA",
     check.names = FALSE
