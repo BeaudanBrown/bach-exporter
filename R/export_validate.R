@@ -118,80 +118,28 @@ be_validate_export_spec <- function(spec) {
     ))
   }
 
-  selected_domains <- domains
-  if ("mri" %in% selected_domains) {
-    side_data_dir <- root_check$paths$side_data_dir %||% NULL
-    required_files <- file.path(side_data_dir, "global_n241.csv")
-    missing_files <- required_files[!file.exists(required_files)]
-    if (length(missing_files)) {
+  paths <- be_export_input_paths(shared_root)
+  catalog <- be_domain_catalog()
+  sources <- unique(unlist(
+    lapply(domains, function(id) catalog[[id]]$sources),
+    use.names = FALSE
+  ))
+  labels <- c(
+    mri = "MRI side-data",
+    psg_raw = "PSG snapshot",
+    biomarkers_raw = "Biomarkers snapshot",
+    psg_powerspec = "PSG power-spectral side-data",
+    ses = "SES/ARIA side-data",
+    aria = "SES/ARIA side-data"
+  )
+  for (source in sources) {
+    if (!file.exists(paths[[source]])) {
       return(list(
         ok = FALSE,
         message = sprintf(
-          "MRI side-data is missing from shared root side-data/: %s",
-          paste(basename(missing_files), collapse = ", ")
-        )
-      ))
-    }
-  }
-
-  if (any(c("psg_summary", "psg_full") %in% selected_domains)) {
-    psg_snapshot <- be_snapshot_file_path(shared_root, "psg", "raw.csv")
-    if (!file.exists(psg_snapshot)) {
-      return(list(
-        ok = FALSE,
-        message = sprintf(
-          "PSG snapshot is missing from shared root snapshots/: %s",
-          psg_snapshot
-        )
-      ))
-    }
-  }
-
-  if ("biomarkers" %in% selected_domains) {
-    biomarker_snapshot <- be_snapshot_file_path(
-      shared_root,
-      "biomarkers",
-      "raw.csv"
-    )
-    if (!file.exists(biomarker_snapshot)) {
-      return(list(
-        ok = FALSE,
-        message = sprintf(
-          "Biomarkers snapshot is missing from shared root snapshots/: %s",
-          biomarker_snapshot
-        )
-      ))
-    }
-  }
-
-  if ("psg_powerspec" %in% selected_domains) {
-    side_data_dir <- root_check$paths$side_data_dir %||% NULL
-    required_files <- file.path(side_data_dir, "psg_powerspec.csv")
-    missing_files <- required_files[!file.exists(required_files)]
-    if (length(missing_files)) {
-      return(list(
-        ok = FALSE,
-        message = sprintf(
-          "PSG power-spectral side-data is missing from shared root side-data/: %s",
-          paste(basename(missing_files), collapse = ", ")
-        )
-      ))
-    }
-  }
-
-  if (any(c("ses", "aria") %in% selected_domains)) {
-    side_data_dir <- root_check$paths$side_data_dir %||% NULL
-    required_files <- file.path(
-      side_data_dir,
-      c("absdf.csv", "RA_2016_AUST.csv")
-    )
-    missing_files <- required_files[!file.exists(required_files)]
-    if (length(missing_files)) {
-      return(list(
-        ok = FALSE,
-        message = sprintf(
-          "SES/ARIA side-data is missing from shared root side-data/: %s",
-          paste(basename(missing_files), collapse = ", ")
+          "%s is missing: %s",
+          labels[[source]],
+          paths[[source]]
         )
       ))
     }

@@ -33,59 +33,18 @@ be_export_intermediate_target_names <- function() {
 }
 
 be_export_domain_target_requirements <- function(domain) {
-  requirements <- list(
-    context = "domain_redcap_df",
-    intermediates = character()
-  )
-
-  if (domain %in% c("participants", "participant_screening")) {
-    requirements$context <- c(
-      "participant_redcap_df",
-      "baseline_demographics"
+  entry <- be_domain_catalog()[[domain]]
+  if (is.null(entry)) {
+    stop("Unknown domain: ", domain, call. = FALSE)
+  }
+  fields <- unique(c(unlist(entry$arguments, use.names = FALSE), entry$result))
+  list(
+    context = intersect(fields, names(be_export_context_target_names())),
+    intermediates = intersect(
+      fields,
+      names(be_export_intermediate_target_names())
     )
-  }
-  if (
-    domain %in%
-      c(
-        "biomarkers",
-        "genomics",
-        "psg_summary",
-        "psg_full",
-        "psg_powerspec",
-        "medications"
-      )
-  ) {
-    requirements$context <- unique(c(requirements$context, "scaffold"))
-  }
-  if (identical(domain, "medications")) {
-    requirements$context <- unique(c(
-      requirements$context,
-      "baseline_demographics"
-    ))
-  }
-
-  requirements$intermediates <- switch(
-    domain,
-    participants = "participants_base",
-    moca = "participant_year_rows",
-    ad8 = "participant_year_rows",
-    ucla = "participant_year_rows",
-    similarities = "participant_year_rows",
-    prose_passages = "participant_year_rows",
-    cognitive_screening = "participant_year_rows",
-    demographics = "demographics",
-    ses = "ses",
-    aria = c("ses", "aria_lookup"),
-    mri = "mri_lookup",
-    biomarkers = "biomarkers_wide",
-    genomics = "genomics_participant",
-    psg_summary = "psg_external_base",
-    psg_full = "psg_external_base",
-    psg_powerspec = "psg_powerspec_wide",
-    character()
   )
-
-  requirements
 }
 
 be_export_dependency_list_expr <- function(required_fields, target_names) {
@@ -120,12 +79,17 @@ be_export_domain_target <- function(domain) {
         domain = domain_name,
         shared_root = export_shared_root,
         years = export_cohort_years,
-        cat_labels = export_cat_labels,
+        cat_labels = label_option,
         export_context = export_context_value,
         export_intermediates = export_intermediates_value
       ),
       list(
         domain_name = domain,
+        label_option = if (be_domain_catalog()[[domain]]$uses_labels) {
+          quote(export_cat_labels)
+        } else {
+          "numbered"
+        },
         export_context_value = export_context_expr,
         export_intermediates_value = export_intermediates_expr
       )
@@ -134,6 +98,12 @@ be_export_domain_target <- function(domain) {
 }
 
 be_export_domain_output_target <- function(name, domains, level) {
+  catalog <- be_domain_catalog()
+  domains <- domains[vapply(
+    domains,
+    function(id) identical(catalog[[id]]$level, level),
+    logical(1)
+  )]
   selected_names <- vapply(
     domains,
     be_export_domain_target_name,

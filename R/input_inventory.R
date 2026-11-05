@@ -59,25 +59,14 @@ be_export_required_inputs <- function(spec) {
   if (identical(spec$options$cat_labels %||% "named", "named")) {
     inputs <- c(inputs, "redcap_labels")
   }
-  if (any(c("ses", "aria") %in% domains)) {
-    inputs <- c(inputs, "ses")
-  }
-  if ("aria" %in% domains) {
-    inputs <- c(inputs, "aria")
-  }
-  if ("mri" %in% domains) {
-    inputs <- c(inputs, "mri")
-  }
-  if ("biomarkers" %in% domains) {
-    inputs <- c(inputs, "biomarkers_raw")
-  }
-  if (any(c("psg_summary", "psg_full") %in% domains)) {
-    inputs <- c(inputs, "psg_raw")
-  }
-  if ("psg_powerspec" %in% domains) {
-    inputs <- c(inputs, "psg_powerspec")
-  }
-  unique(inputs)
+  catalog <- be_domain_catalog()
+  unique(c(
+    inputs,
+    unlist(
+      lapply(domains, function(id) catalog[[id]]$sources),
+      use.names = FALSE
+    )
+  ))
 }
 
 be_export_input_targets <- function(spec, shared_root) {
