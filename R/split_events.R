@@ -92,9 +92,11 @@ be_filter_years <- function(df, years) {
   if (be_is_prepared_redcap_snapshot(df)) {
     out <- be_mark_prepared_redcap_snapshot(out)
   }
-  event_rows <- be_redcap_event_rows(df)
-  baseline_rows <- be_redcap_baseline_rows(df)
-  participant_year_rows <- be_redcap_participant_year_rows(df)
+  # Only legacy attached tables need recursive filtering. An explicit reduced
+  # table keeps its unique-key contract when rows are selected.
+  event_rows <- attr(df, "bach_redcap_event_rows")
+  baseline_rows <- attr(df, "bach_redcap_baseline_rows")
+  participant_year_rows <- attr(df, "bach_redcap_participant_year_rows")
   if (
     !is.null(event_rows) ||
       !is.null(baseline_rows) ||

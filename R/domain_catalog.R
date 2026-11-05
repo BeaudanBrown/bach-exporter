@@ -215,6 +215,13 @@ be_domain_catalog <- function() {
   )
   for (id in names(catalog)) {
     catalog[[id]]$id <- id
+    catalog[[id]]$arguments$redcap_df <- switch(
+      catalog[[id]]$row_scope,
+      event = "event_rows",
+      baseline = "baseline_rows",
+      nonrepeating_event = "nonrepeating_event_rows",
+      "domain_redcap_df"
+    )
     catalog[[id]]$builder <- catalog[[id]]$builder %||%
       paste0("be_build_", id, "_domain")
     catalog[[id]]$keys <- if (catalog[[id]]$level == "participant") {
@@ -248,7 +255,29 @@ be_export_domain_registry <- function(
       if (!is.null(entry$result) && !is.null(inputs[[entry$result]])) {
         return(inputs[[entry$result]])
       }
-      args <- lapply(entry$arguments, function(name) inputs[[name]])
+      args <- lapply(entry$arguments, function(name) {
+        value <- inputs[[name]]
+        rows <- inputs$domain_redcap_df
+        # Compatibility for direct domain assembly. The production graph passes
+        # these row sets explicitly and never attaches them to another table.
+        if (is.null(value) && !is.null(rows)) {
+          value <- switch(
+            name,
+            event_rows = be_mark_reduced_rows(
+              be_redcap_event_rows(rows) %||%
+                be_reduce_redcap_rows(rows, be_event_key_columns()),
+              be_event_key_columns()
+            ),
+            baseline_rows = be_mark_reduced_rows(
+              be_export_baseline_rows(rows),
+              "participant_id"
+            ),
+            nonrepeating_event_rows = be_nonrepeating_redcap_rows(rows),
+            NULL
+          )
+        }
+        value
+      })
       do.call(get(entry$builder, mode = "function"), args)
     }
     entry

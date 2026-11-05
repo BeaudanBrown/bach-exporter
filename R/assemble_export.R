@@ -20,15 +20,27 @@ be_participant_key_columns <- function() {
 }
 
 be_redcap_event_rows <- function(df) {
-  attr(df, "bach_redcap_event_rows")
+  if (identical(attr(df, "bach_reduced_keys"), be_event_key_columns())) {
+    df
+  } else {
+    attr(df, "bach_redcap_event_rows")
+  }
 }
 
 be_redcap_baseline_rows <- function(df) {
-  attr(df, "bach_redcap_baseline_rows")
+  if (identical(attr(df, "bach_reduced_keys"), "participant_id")) {
+    df
+  } else {
+    attr(df, "bach_redcap_baseline_rows")
+  }
 }
 
 be_redcap_participant_year_rows <- function(df) {
-  attr(df, "bach_redcap_participant_year_rows")
+  if (identical(attr(df, "bach_reduced_keys"), c("participant_id", "year"))) {
+    df
+  } else {
+    attr(df, "bach_redcap_participant_year_rows")
+  }
 }
 
 be_mark_redcap_reductions <- function(

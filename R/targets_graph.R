@@ -9,6 +9,9 @@ be_export_context_target_names <- function() {
   c(
     participant_redcap_df = "export_participant_redcap",
     domain_redcap_df = "export_domain_redcap",
+    event_rows = "export_event_rows",
+    baseline_rows = "export_baseline_redcap_rows",
+    nonrepeating_event_rows = "export_nonrepeating_event_rows",
     baseline_demographics = "export_baseline_demographics",
     scaffold = "export_scaffold"
   )
@@ -368,18 +371,23 @@ be_target_graph <- function(
     ),
     targets::tar_target(
       export_domain_redcap,
-      be_build_export_domain_redcap(
-        participant_redcap_df = export_participant_redcap,
-        years = export_cohort_years
+      be_filter_years(export_participant_redcap, export_cohort_years)
+    ),
+    targets::tar_target(
+      export_event_rows,
+      be_export_reduced_rows(export_domain_redcap, be_event_key_columns())
+    ),
+    targets::tar_target(
+      export_nonrepeating_event_rows,
+      be_export_reduced_rows(
+        be_nonrepeating_redcap_rows(export_domain_redcap),
+        be_event_key_columns()
       )
     ),
     targets::tar_target(
       export_domain_labels_redcap,
       if (!is.null(export_participant_labels_redcap)) {
-        be_build_export_domain_redcap(
-          participant_redcap_df = export_participant_labels_redcap,
-          years = export_cohort_years
-        )
+        be_filter_years(export_participant_labels_redcap, export_cohort_years)
       } else {
         NULL
       }
@@ -398,7 +406,10 @@ be_target_graph <- function(
     ),
     targets::tar_target(
       export_baseline_redcap_rows,
-      be_export_baseline_rows(export_domain_redcap)
+      be_export_reduced_rows(
+        be_filter_years(export_domain_redcap, "baseline"),
+        "participant_id"
+      )
     ),
     targets::tar_target(
       export_baseline_labels_redcap_rows,
@@ -410,7 +421,7 @@ be_target_graph <- function(
     ),
     targets::tar_target(
       export_scaffold,
-      be_build_export_scaffold(export_domain_redcap)
+      be_build_core_scaffold_from_event_rows(export_event_rows)
     )
   )
 
@@ -419,10 +430,7 @@ be_target_graph <- function(
     list(
       targets::tar_target(
         export_participant_scaffold,
-        be_build_core_scaffold_domain(
-          export_participant_redcap,
-          years = export_cohort_years
-        )
+        export_scaffold
       ),
       targets::tar_target(
         export_participants_base,
@@ -435,15 +443,15 @@ be_target_graph <- function(
       ),
       targets::tar_target(
         export_participant_year_rows,
-        be_participant_year_rows_input(
+        be_export_reduced_rows(
           export_domain_redcap,
-          years = export_cohort_years
+          c("participant_id", "year")
         )
       ),
       targets::tar_target(
         export_demographics,
         be_build_demographics_domain(
-          redcap_df = export_domain_redcap,
+          redcap_df = export_baseline_redcap_rows,
           years = export_cohort_years
         )
       ),

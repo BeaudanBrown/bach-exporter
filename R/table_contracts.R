@@ -59,6 +59,20 @@ be_read_csv <- function(path, col_classes = NULL) {
   as.data.frame(table)
 }
 
+# Explicit graph values, not tables hidden inside attributes of another table.
+# Scalar preparation/filter markers are retained for legacy builder adapters.
+be_mark_reduced_rows <- function(df, keys) {
+  attr(df, "bach_reduced_keys") <- keys
+  be_mark_prepared_redcap_snapshot(df)
+}
+
+be_export_reduced_rows <- function(df, keys) {
+  be_mark_filtered_redcap_years(
+    be_mark_reduced_rows(be_reduce_redcap_rows(df, keys), keys),
+    be_filtered_redcap_years(df)
+  )
+}
+
 be_write_csv <- function(table, path) {
   data.table::fwrite(
     data.table::as.data.table(table),
