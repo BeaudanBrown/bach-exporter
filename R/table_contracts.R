@@ -1,3 +1,74 @@
+# CSV parsing uses data.table, with explicit identity types and legacy scalar
+# conversion (dates remain text; blank strings and NA retain CSV semantics).
+be_read_csv <- function(path, col_classes = NULL) {
+  table <- data.table::fread(
+    file = path,
+    header = TRUE,
+    blank.lines.skip = TRUE,
+    colClasses = "character",
+    na.strings = "NA",
+    check.names = FALSE
+  )
+  # fread currently retains CSV-escaped doubled quotes. Use the reference CSV
+  # parser only for quoted payloads, rather than corrupting researcher text by
+  # blindly unescaping strings (which would damage unquoted literal quotes).
+  if (
+    any(grepl('"', names(table), fixed = TRUE)) ||
+      any(vapply(
+        table,
+        function(values) any(grepl('"', values, fixed = TRUE)),
+        logical(1)
+      ))
+  ) {
+    table <- data.table::as.data.table(utils::read.csv(
+      path,
+      colClasses = "character",
+      check.names = FALSE,
+      stringsAsFactors = FALSE
+    ))
+  }
+  identities <- c(
+    "idno",
+    "record_id",
+    "participant_id",
+    "study_id",
+    "subject_id",
+    "Sample ID",
+    "Sample.ID",
+    "ID",
+    "current_postcode",
+    "postcode_longest",
+    "POA_CODE_2016",
+    "MB_CODE_2016"
+  )
+  text_columns <- union(
+    identities,
+    names(col_classes)[col_classes == "character"]
+  )
+  for (column in setdiff(names(table), text_columns)) {
+    data.table::set(
+      table,
+      j = column,
+      value = utils::type.convert(
+        table[[column]],
+        as.is = TRUE,
+        na.strings = "NA"
+      )
+    )
+  }
+  as.data.frame(table)
+}
+
+be_write_csv <- function(table, path) {
+  data.table::fwrite(
+    data.table::as.data.table(table),
+    path,
+    na = "NA",
+    quote = TRUE
+  )
+  invisible(path)
+}
+
 # Match compound keys without encoding rows into delimiter-separated strings.
 # Neither input is mutated; result order always follows `rows`.
 be_match_key_rows <- function(rows, lookup, keys) {

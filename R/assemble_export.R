@@ -90,32 +90,20 @@ be_reduce_redcap_rows <- function(df, key_columns) {
     return(out[, key_columns, drop = FALSE])
   }
 
-  value_columns <- setdiff(names(df), key_columns)
-  output_columns <- c(key_columns, value_columns)
-  group_ids <- interaction(df[, key_columns, drop = FALSE], drop = TRUE)
-
-  if (!anyDuplicated(group_ids)) {
-    out <- df[order(as.integer(group_ids)), output_columns, drop = FALSE]
-    rownames(out) <- NULL
-    return(out)
+  table <- data.table::copy(data.table::as.data.table(df))
+  value_columns <- setdiff(names(table), key_columns)
+  if (anyDuplicated(table, by = key_columns)) {
+    table <- table[,
+      lapply(.SD, be_first_nonempty),
+      by = key_columns,
+      .SDcols = value_columns
+    ]
   }
-
-  groups <- split(seq_len(nrow(df)), group_ids)
-  first_rows <- vapply(groups, `[[`, integer(1), 1L)
-  out <- df[first_rows, key_columns, drop = FALSE]
-
-  for (column in value_columns) {
-    values <- df[[column]]
-    out[[column]] <- unlist(
-      lapply(groups, function(index) be_first_nonempty(values[index])),
-      recursive = FALSE,
-      use.names = FALSE
-    )
-  }
-
-  out <- out[, output_columns, drop = FALSE]
-  rownames(out) <- NULL
-  out
+  # interaction() historically ordered the first key fastest. Retain that CSV
+  # ordering while grouping by actual typed columns (including missing keys).
+  data.table::setorderv(table, rev(key_columns), na.last = TRUE)
+  data.table::setcolorder(table, c(key_columns, value_columns))
+  as.data.frame(table)
 }
 
 be_attach_redcap_reductions <- function(df) {
@@ -210,8 +198,7 @@ be_key_id_values <- function(df, key_columns) {
 }
 
 be_unique_key_rows <- function(df, key_columns) {
-  key_ids <- be_key_id_values(df, key_columns)
-  if (!length(key_ids)) {
+  if (!nrow(df)) {
     out <- data.frame(stringsAsFactors = FALSE)
     for (column in key_columns) {
       out[[column]] <- character()
@@ -219,7 +206,10 @@ be_unique_key_rows <- function(df, key_columns) {
     return(out[, key_columns, drop = FALSE])
   }
 
-  df[!duplicated(key_ids), key_columns, drop = FALSE]
+  as.data.frame(unique(data.table::as.data.table(df)[,
+    key_columns,
+    with = FALSE
+  ]))
 }
 
 be_ensure_unique_domain_keys <- function(domain_df, key_columns, domain_label) {
@@ -227,8 +217,7 @@ be_ensure_unique_domain_keys <- function(domain_df, key_columns, domain_label) {
     return(domain_df)
   }
 
-  key_ids <- be_key_id_values(domain_df, key_columns)
-  if (anyDuplicated(key_ids)) {
+  if (anyDuplicated(data.table::as.data.table(domain_df), by = key_columns)) {
     stop(
       sprintf(
         "Domain output has duplicate key rows and cannot be attached safely: %s",
@@ -264,21 +253,17 @@ be_attach_keyed_columns <- function(
     return(output)
   }
 
-  output_key_ids <- be_key_id_values(output, key_columns)
-  domain_key_ids <- be_key_id_values(domain_df, key_columns)
-  match_rows <- match(output_key_ids, domain_key_ids)
-
+  match_rows <- be_match_key_rows(output, domain_df, key_columns)
+  result <- data.table::copy(data.table::as.data.table(output))
   for (column in setdiff(names(domain_df), key_columns)) {
     incoming <- domain_df[[column]][match_rows]
-    if (!column %in% names(output)) {
-      output[[column]] <- incoming
-      next
-    }
-
-    output[[column]] <- be_coalesce_vectors(output[[column]], incoming)
+    data.table::set(
+      result,
+      j = column,
+      value = be_coalesce_vectors(result[[column]], incoming)
+    )
   }
-
-  output
+  as.data.frame(result)
 }
 
 be_expand_keyed_rows <- function(
@@ -301,32 +286,21 @@ be_expand_keyed_rows <- function(
     }
   }
 
-  output_key_ids <- be_key_id_values(output, key_columns)
-  domain_key_ids <- be_key_id_values(domain_df, key_columns)
-  expanded_rows <- vector("list", nrow(output))
-
-  for (index in seq_len(nrow(output))) {
-    match_rows <- which(domain_key_ids == output_key_ids[[index]])
-    if (!length(match_rows)) {
-      match_rows <- NA_integer_
-    }
-
-    rows <- output[rep(index, length(match_rows)), , drop = FALSE]
-    for (column in domain_columns) {
-      incoming <- if (all(is.na(match_rows))) {
-        rep(NA, length(match_rows))
-      } else {
-        domain_df[[column]][match_rows]
-      }
-      rows[[column]] <- be_coalesce_vectors(rows[[column]], incoming)
-    }
-
-    expanded_rows[[index]] <- rows
+  left <- data.table::as.data.table(output[, key_columns, drop = FALSE])
+  right <- data.table::as.data.table(domain_df[, key_columns, drop = FALSE])
+  data.table::set(left, j = ".output_row", value = seq_len(nrow(left)))
+  data.table::set(right, j = ".domain_row", value = seq_len(nrow(right)))
+  pairs <- right[left, on = key_columns, allow.cartesian = TRUE]
+  out <- data.table::as.data.table(output[pairs$.output_row, , drop = FALSE])
+  for (column in domain_columns) {
+    incoming <- domain_df[[column]][pairs$.domain_row]
+    data.table::set(
+      out,
+      j = column,
+      value = be_coalesce_vectors(out[[column]], incoming)
+    )
   }
-
-  out <- do.call(rbind, expanded_rows)
-  rownames(out) <- NULL
-  out
+  as.data.frame(out)
 }
 
 be_build_event_output_accumulator <- function(event_outputs, scaffold) {
@@ -344,20 +318,18 @@ be_build_event_output_accumulator <- function(event_outputs, scaffold) {
   })
 
   key_columns <- be_event_key_columns()
-  event_key_rows <- do.call(
-    rbind,
-    lapply(event_outputs, function(output) {
+  event_key_rows <- as.data.frame(data.table::rbindlist(lapply(
+    event_outputs,
+    function(output) {
       output$data[, key_columns, drop = FALSE]
-    })
-  )
+    }
+  )))
   event_key_rows <- be_unique_key_rows(event_key_rows, key_columns)
-  event_key_ids <- be_key_id_values(event_key_rows, key_columns)
 
   accumulator <- NULL
   if (!is.null(scaffold) && nrow(scaffold)) {
     scaffold <- be_standardize_event_domain(scaffold)
-    scaffold_key_ids <- be_key_id_values(scaffold, key_columns)
-    scaffold_index <- match(event_key_ids, scaffold_key_ids)
+    scaffold_index <- be_match_key_rows(event_key_rows, scaffold, key_columns)
     matched_rows <- !is.na(scaffold_index)
     if (any(matched_rows)) {
       accumulator <- scaffold[scaffold_index[matched_rows], , drop = FALSE]
@@ -368,15 +340,17 @@ be_build_event_output_accumulator <- function(event_outputs, scaffold) {
   if (is.null(accumulator) || !nrow(accumulator)) {
     accumulator <- event_key_rows
   } else {
-    missing_keys <- is.na(match(
-      event_key_ids,
-      be_key_id_values(accumulator, key_columns)
+    missing_keys <- is.na(be_match_key_rows(
+      event_key_rows,
+      accumulator,
+      key_columns
     ))
     if (any(missing_keys)) {
-      accumulator <- rbind(
-        accumulator,
-        event_key_rows[missing_keys, , drop = FALSE]
-      )
+      accumulator <- as.data.frame(data.table::rbindlist(
+        list(accumulator, event_key_rows[missing_keys, , drop = FALSE]),
+        use.names = TRUE,
+        fill = TRUE
+      ))
       rownames(accumulator) <- NULL
     }
   }
@@ -404,13 +378,10 @@ be_build_participant_output_accumulator <- function(participant_outputs) {
 
   key_columns <- be_participant_key_columns()
   accumulator <- be_unique_key_rows(
-    do.call(
-      rbind,
-      lapply(
-        participant_outputs,
-        function(output) output$data[, key_columns, drop = FALSE]
-      )
-    ),
+    as.data.frame(data.table::rbindlist(lapply(
+      participant_outputs,
+      function(output) output$data[, key_columns, drop = FALSE]
+    ))),
     key_columns
   )
 

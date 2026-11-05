@@ -65,10 +65,11 @@ be_filter_participants <- function(df, participant_ids = NULL) {
     )
   }
 
-  df[
+  out <- df[
     be_normalize_participant_merge_id(df$participant_id) %in%
       be_normalize_participant_merge_id(participant_ids),
     ,
     drop = FALSE
   ]
+  be_mark_redcap_reductions(out)
 }

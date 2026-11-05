@@ -100,7 +100,7 @@ test_that("redcap labels reader falls back to raw snapshot when labels are absen
 
   labels <- be_read_redcap_labels_snapshot(shared_root)
 
-  expect_equal(labels$record_id, c(1, 2))
+  expect_equal(labels$record_id, c("1", "2"))
   expect_equal(labels$sex, c(2, 1))
 })
 

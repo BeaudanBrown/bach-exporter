@@ -607,9 +607,9 @@ be_admin_write_records_snapshot <- function(
   target_dir <- paths$redcap_dir %||% paths$psg_dir
   dir.create(target_dir, recursive = TRUE, showWarnings = FALSE)
 
-  utils::write.csv(records_snapshot$raw, paths$raw, row.names = FALSE)
+  be_write_csv(records_snapshot$raw, paths$raw)
   if (!is.null(records_snapshot$labels)) {
-    utils::write.csv(records_snapshot$labels, paths$labels, row.names = FALSE)
+    be_write_csv(records_snapshot$labels, paths$labels)
   }
 
   metadata <- list(

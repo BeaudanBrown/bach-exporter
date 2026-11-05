@@ -1,5 +1,7 @@
 source("R/paths.R")
+source("R/table_contracts.R")
 source("R/source_snapshots.R")
+source("R/exclusions.R")
 source("R/source_refresh_admin.R")
 
 be_refresh_snapshots_runtime <- function() {

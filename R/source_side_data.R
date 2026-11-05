@@ -24,12 +24,7 @@ be_assert_side_data_file <- function(shared_root, filename, label = filename) {
 
 be_read_side_data_csv <- function(shared_root, filename, col_classes = NULL) {
   path <- be_assert_side_data_file(shared_root, filename)
-  utils::read.csv(
-    path,
-    stringsAsFactors = FALSE,
-    check.names = FALSE,
-    colClasses = col_classes
-  )
+  be_read_csv(path, col_classes = col_classes)
 }
 
 be_normalize_postcode <- function(x) {

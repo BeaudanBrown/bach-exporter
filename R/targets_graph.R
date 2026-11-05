@@ -260,18 +260,50 @@ be_target_graph <- function(
       cue = targets::tar_cue(mode = "always")
     ),
     targets::tar_target(
-      export_raw_redcap,
+      export_redcap_rules,
+      Filter(function(rule) rule$source == "redcap", export_exclusions)
+    ),
+    targets::tar_target(
+      export_biomarker_rules,
+      Filter(function(rule) rule$source == "biomarkers", export_exclusions)
+    ),
+    targets::tar_target(
+      export_source_redcap,
       {
         input_redcap_raw
-        be_read_redcap_snapshot(export_shared_root, export_exclusions)
+        be_read_snapshot_csv(export_shared_root, "redcap")
       }
     ),
     targets::tar_target(
-      export_labels_redcap,
+      export_source_labels,
       if (identical(export_cat_labels, "named")) {
-        input_redcap_labels
-        input_redcap_raw
-        be_read_redcap_labels_snapshot(export_shared_root, export_exclusions)
+        if (is.null(input_redcap_labels$md5)) {
+          export_source_redcap
+        } else {
+          be_read_snapshot_csv(export_shared_root, "redcap", "labels.csv")
+        }
+      } else {
+        NULL
+      }
+    ),
+    targets::tar_target(
+      export_redcap_policy,
+      be_mask_source(export_source_redcap, "redcap", export_redcap_rules)
+    ),
+    targets::tar_target(
+      export_raw_redcap,
+      as.data.frame(export_redcap_policy$data)
+    ),
+    targets::tar_target(
+      export_labels_redcap,
+      if (!is.null(export_source_labels)) {
+        as.data.frame(
+          be_mask_source(
+            export_source_labels,
+            "redcap",
+            export_redcap_rules
+          )$data
+        )
       } else {
         NULL
       }
@@ -446,12 +478,21 @@ be_target_graph <- function(
           be_read_mri_lookup(export_shared_root)
         }
       ),
+      targets::tar_target(export_source_biomarkers, {
+        input_biomarkers_raw
+        be_read_snapshot_csv(export_shared_root, "biomarkers")
+      }),
+      targets::tar_target(
+        export_biomarker_policy,
+        be_mask_source(
+          export_source_biomarkers,
+          "biomarkers",
+          export_biomarker_rules
+        )
+      ),
       targets::tar_target(
         export_raw_biomarkers,
-        {
-          input_biomarkers_raw
-          be_read_biomarkers_snapshot(export_shared_root, export_exclusions)
-        }
+        as.data.frame(export_biomarker_policy$data)
       ),
       targets::tar_target(
         export_biomarkers_wide,
@@ -499,9 +540,9 @@ be_target_graph <- function(
       targets::tar_target_raw(
         "export_exclusion_audit",
         if ("biomarkers" %in% domains) {
-          quote(be_exclusion_audit(export_raw_redcap, export_raw_biomarkers))
+          quote(c(export_redcap_policy$audit, export_biomarker_policy$audit))
         } else {
-          quote(be_exclusion_audit(export_raw_redcap))
+          quote(export_redcap_policy$audit)
         }
       ),
       be_export_domain_output_target(

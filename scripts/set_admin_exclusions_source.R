@@ -1,5 +1,6 @@
 source("R/paths.R")
 source("R/source_snapshots.R")
+source("R/exclusions.R")
 source("R/source_refresh_admin.R")
 
 set_admin_exclusions_source_main <- function(

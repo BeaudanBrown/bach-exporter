@@ -11,7 +11,7 @@ be_first_nonempty <- function(x) {
   }
 
   if (!length(values)) {
-    return(NA)
+    return(values[NA_integer_])
   }
 
   values[[1]]

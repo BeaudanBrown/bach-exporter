@@ -62,7 +62,7 @@ be_split_redcap_events <- function(df) {
 }
 
 be_normalize_year_filter <- function(years) {
-  if (is.null(years) || !length(years)) {
+  if (is.null(years)) {
     return(NULL)
   }
 
@@ -79,7 +79,7 @@ be_filtered_redcap_years <- function(df) {
 }
 
 be_filter_years <- function(df, years) {
-  if (is.null(years) || !length(years) || !"year" %in% names(df)) {
+  if (is.null(years) || !"year" %in% names(df)) {
     return(df)
   }
 
