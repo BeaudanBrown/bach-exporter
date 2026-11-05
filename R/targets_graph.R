@@ -420,9 +420,13 @@ be_target_graph <- function(
       )
     ),
     targets::tar_target(
-      export_baseline_labels_redcap_rows,
-      if (!is.null(export_domain_labels_redcap)) {
-        be_export_baseline_rows(export_domain_labels_redcap)
+      export_baseline_source_redcap,
+      be_filter_years(export_participant_redcap, "baseline")
+    ),
+    targets::tar_target(
+      export_baseline_source_labels_redcap,
+      if (!is.null(export_participant_labels_redcap)) {
+        be_filter_years(export_participant_labels_redcap, "baseline")
       } else {
         NULL
       }
@@ -586,8 +590,8 @@ be_target_graph <- function(
             domain_labels_redcap_df = export_domain_labels_redcap,
             baseline_demographics = export_baseline_demographics,
             baseline_labels_demographics = export_baseline_labels_demographics,
-            baseline_redcap_rows = export_baseline_redcap_rows,
-            baseline_labels_redcap_rows = export_baseline_labels_redcap_rows
+            baseline_redcap_rows = export_baseline_source_redcap,
+            baseline_labels_redcap_rows = export_baseline_source_labels_redcap
           ),
           source_fields = be_export_output_source_fields(
             c(event_domain_outputs, participant_domain_outputs)

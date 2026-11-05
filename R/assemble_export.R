@@ -457,9 +457,9 @@ be_build_export_context <- function(spec, shared_root) {
   } else {
     NULL
   }
-  baseline_redcap_rows <- be_export_baseline_rows(domain_redcap_df)
-  baseline_labels_redcap_rows <- if (!is.null(domain_labels_redcap_df)) {
-    be_export_baseline_rows(domain_labels_redcap_df)
+  baseline_redcap_rows <- be_filter_years(participant_redcap_df, "baseline")
+  baseline_labels_redcap_rows <- if (!is.null(participant_labels_redcap_df)) {
+    be_filter_years(participant_labels_redcap_df, "baseline")
   } else {
     NULL
   }
@@ -730,7 +730,10 @@ be_finalize_export_output <- function(output, scaffold) {
     nrow(scaffold) &&
       all(scaffold_keys %in% names(output))
   ) {
-    missing_scaffold_columns <- setdiff(scaffold_columns, names(output))
+    missing_scaffold_columns <- setdiff(
+      intersect(scaffold_columns, names(scaffold)),
+      names(output)
+    )
     if (length(missing_scaffold_columns)) {
       output <- be_attach_keyed_columns(
         output = be_standardize_event_domain(output),
@@ -974,12 +977,16 @@ be_apply_export_label_mode <- function(
   participant_fields <- fields_by_level[["participant_baseline"]] %||%
     character()
   if (length(participant_fields)) {
+    sources <- be_baseline_label_sources(
+      export_context$baseline_redcap_rows %||%
+        export_context$baseline_demographics,
+      export_context$baseline_labels_redcap_rows %||%
+        export_context$baseline_labels_demographics
+    )
     output <- be_apply_participant_labels(
       output = output,
-      raw_demographics = export_context$baseline_redcap_rows %||%
-        export_context$baseline_demographics,
-      labels_demographics = export_context$baseline_labels_redcap_rows %||%
-        export_context$baseline_labels_demographics,
+      raw_demographics = sources$raw,
+      labels_demographics = sources$labels,
       source_fields = participant_fields
     )
   }

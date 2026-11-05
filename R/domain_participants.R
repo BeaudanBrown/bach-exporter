@@ -128,6 +128,31 @@ be_baseline_demographics <- function(redcap_df) {
   demographics
 }
 
+# Mirror the existing education fallback without manufacturing a reduced record
+# identity: both views use the raw view's choice of source column per person.
+be_baseline_label_sources <- function(raw, labels) {
+  if (is.null(raw) || is.null(labels) || !"highest_education" %in% names(raw)) {
+    return(list(raw = raw, labels = labels))
+  }
+  primary_ids <- if ("education" %in% names(raw)) {
+    raw$participant_id[be_has_export_label_value(raw$education)]
+  } else {
+    character()
+  }
+  fallback_ids <- setdiff(unique(raw$participant_id), primary_ids)
+  lapply(list(raw = raw, labels = labels), function(df) {
+    df <- as.data.frame(df)
+    if ("highest_education" %in% names(df)) {
+      if (!"education" %in% names(df)) {
+        df$education <- rep(NA_character_, nrow(df))
+      }
+      use_fallback <- df$participant_id %in% fallback_ids
+      df$education[use_fallback] <- df$highest_education[use_fallback]
+    }
+    df
+  })
+}
+
 be_build_participant_screening_domain <- function(
   redcap_df,
   baseline_demographics = NULL
@@ -159,7 +184,18 @@ be_build_participant_screening_domain <- function(
   screening <- be_drop_empty_columns(screening)
   screening <- unique(screening)
   rownames(screening) <- NULL
-  screening
+  fields <- c(
+    age = "age",
+    sex = "sex",
+    education = "education",
+    education_highest = "highest_education",
+    education_highest_other_detail = "highest_education_other"
+  )
+  be_set_redcap_source_fields(
+    screening,
+    fields[names(fields) %in% names(screening)],
+    source_level = "participant_baseline"
+  )
 }
 
 be_build_participants_domain <- function(
@@ -204,7 +240,28 @@ be_build_participants_domain <- function(
     !names(source_fields) %in%
       c("participant_id", "subject_id", "event_name", "session", "year")
   ]
-  be_set_redcap_source_fields(participants, source_fields)
+  baseline_fields <- c(
+    "dob",
+    "date_of_birth",
+    "age",
+    "sex",
+    "gender",
+    "education",
+    "highest_education"
+  )
+  source_levels <- stats::setNames(
+    ifelse(
+      names(source_fields) %in% baseline_fields,
+      "participant_baseline",
+      "event"
+    ),
+    names(source_fields)
+  )
+  be_set_redcap_source_fields(
+    participants,
+    source_fields,
+    source_levels = source_levels
+  )
 }
 
 be_build_participants_base <- function(
