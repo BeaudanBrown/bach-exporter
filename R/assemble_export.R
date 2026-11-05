@@ -1193,18 +1193,62 @@ be_apply_labels_for_key <- function(
     return(output)
   }
 
-  output_key <- be_export_label_key(output, key_columns)
-  raw_key <- be_export_label_key(raw_df, key_columns)
-  match_rows <- match(output_key, raw_key)
-  matched <- !is.na(match_rows)
-  if (!any(matched)) {
-    return(output)
-  }
+  identity_columns <- unique(c(
+    key_columns,
+    intersect(
+      c("event_name", "redcap_repeat_instrument", "redcap_repeat_instance"),
+      intersect(names(raw_df), names(labels_df))
+    )
+  ))
+  raw_identity <- be_label_record_keys(raw_df, identity_columns)
+  label_identity <- be_label_record_keys(labels_df, identity_columns)
+  output_keys <- be_label_record_keys(output, key_columns)
 
   for (column in names(source_fields)) {
     source_column <- unname(source_fields[[column]])
+    # Numeric measurements are not categorical labels. Independently collected
+    # raw/label snapshots must never replace a measurement with another number.
+    if (
+      !is.character(labels_df[[source_column]]) &&
+        !is.factor(labels_df[[source_column]])
+    ) {
+      next
+    }
+    candidates <- which(be_has_export_label_value(raw_df[[source_column]]))
+    if (!length(candidates)) {
+      next
+    }
+    match_rows <- candidates[be_match_key_rows(
+      output_keys,
+      raw_identity[candidates],
+      key_columns
+    )]
+    labelled <- which(be_has_export_label_value(labels_df[[source_column]]))
+    if (!length(labelled)) {
+      next
+    }
+    labelled_keys <- data.table::copy(label_identity[labelled])
+    data.table::set(
+      labelled_keys,
+      j = ".label",
+      value = as.character(labels_df[[source_column]][labelled])
+    )
+    distinct <- unique(labelled_keys)
+    if (anyDuplicated(distinct, by = identity_columns)) {
+      stop(
+        "Ambiguous labelled source records for column: ",
+        source_column,
+        call. = FALSE
+      )
+    }
+    label_rows <- labelled[be_match_key_rows(
+      raw_identity[match_rows],
+      label_identity[labelled],
+      identity_columns
+    )]
+    matched <- !is.na(match_rows) & !is.na(label_rows)
     raw_values <- raw_df[[source_column]][match_rows]
-    label_values <- labels_df[[source_column]][match_rows]
+    label_values <- labels_df[[source_column]][label_rows]
     output_values <- output[[column]]
 
     replace <- matched &

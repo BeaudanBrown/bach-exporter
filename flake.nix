@@ -27,6 +27,7 @@
         bachRuntimePackages = with pkgs.rPackages; [
           bslib
           crew
+          data_table
           dotenv
           future
           ggplot2
@@ -142,10 +143,7 @@
             pkgs.libtiff.dev
             pkgs.libjpeg.dev
           ];
-          buildInputs = [
-            pkgs.bashInteractive
-            self.checks.${system}.pre-commit-check.enabledPackages
-          ];
+          buildInputs = [ pkgs.bashInteractive ] ++ self.checks.${system}.pre-commit-check.enabledPackages;
           packages =
             with pkgs;
             [
@@ -181,6 +179,7 @@
               targets
               tarchetypes
               crew
+              data_table
               future
               qs2
               languageserver

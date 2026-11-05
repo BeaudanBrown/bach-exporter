@@ -18,6 +18,7 @@ RoxygenNote: 7.3.2
 Imports:
     bslib,
     crew,
+    data.table,
     jsonlite,
     qs2,
     shiny,

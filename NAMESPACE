@@ -1,2 +1,3 @@
+import(data.table)
 export(run_app)
 export(run_export)

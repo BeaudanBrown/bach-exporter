@@ -5,6 +5,7 @@ required_packages <- c(
   "targets",
   "tarchetypes",
   "crew",
+  "data.table",
   "future",
   "qs2",
   "dotenv",
