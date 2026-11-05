@@ -143,6 +143,14 @@ be_read_export_log <- function(log_path, limit = 200) {
 be_append_export_history_record <- function(record, history_path = NULL) {
   history_path <- history_path %||% be_local_export_history_path()
   dir.create(dirname(history_path), recursive = TRUE, showWarnings = FALSE)
+  lock <- filelock::lock(paste0(history_path, ".lock"), timeout = 5000)
+  if (is.null(lock)) {
+    stop(
+      "Export history is busy; retry after the other writer finishes.",
+      call. = FALSE
+    )
+  }
+  on.exit(filelock::unlock(lock), add = TRUE)
 
   cat(
     jsonlite::toJSON(record, auto_unbox = TRUE, null = "null"),

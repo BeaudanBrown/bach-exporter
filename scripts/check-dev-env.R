@@ -4,6 +4,7 @@ required_packages <- c(
   "bslib",
   "targets",
   "tarchetypes",
+  "callr",
   "crew",
   "data.table",
   "filelock",

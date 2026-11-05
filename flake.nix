@@ -26,6 +26,7 @@
         pkgsUnstable = nixpkgsUnstable.legacyPackages.${system};
         bachRuntimePackages = with pkgs.rPackages; [
           bslib
+          callr
           crew
           data_table
           filelock
@@ -179,6 +180,7 @@
               bslib
               targets
               tarchetypes
+              callr
               crew
               data_table
               filelock

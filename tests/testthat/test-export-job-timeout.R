@@ -1,0 +1,18 @@
+test_that("background job deadlines terminate the child and preserve existing output", {
+  root <- be_test_export_share()
+  on.exit(unlink(root, recursive = TRUE))
+  spec <- be_default_export_spec(root)
+  spec$domains <- "participants"
+  spec$output$path <- file.path(root, "previous.csv")
+  writeLines("previous complete output", spec$output$path)
+  before <- tools::md5sum(spec$output$path)
+  job <- be_start_export_job(spec, timeout_seconds = 0.00001)
+  on.exit(job$cleanup(), add = TRUE)
+  update <- job$poll()
+  expect_true(update$done)
+  expect_s3_class(update$result, "error")
+  expect_match(conditionMessage(update$result), "timed out")
+  expect_false(job$is_alive())
+  expect_identical(tools::md5sum(spec$output$path), before)
+  expect_identical(job$poll()$result, update$result)
+})

@@ -75,14 +75,7 @@ be_app_parallel_workers <- function() {
   if (exists("be_default_export_parallel_workers", mode = "function")) {
     return(be_default_export_parallel_workers())
   }
-  cores <- tryCatch(
-    parallel::detectCores(logical = TRUE),
-    error = function(err) NA_integer_
-  )
-  if (is.na(cores) || cores <= 1L) {
-    return(1L)
-  }
-  max(1L, as.integer(cores) - 1L)
+  1L
 }
 
 be_update_output_path <- function(session, value) {
@@ -94,13 +87,6 @@ be_send_live_log_line <- function(session, line, id = "live_log") {
     "be-append-log-line",
     list(id = id, line = line)
   )
-  flush_react <- tryCatch(
-    get("flushReact", envir = asNamespace("shiny")),
-    error = function(err) NULL
-  )
-  if (is.function(flush_react)) {
-    tryCatch(flush_react(), error = function(err) NULL)
-  }
   invisible(line)
 }
 
@@ -171,7 +157,12 @@ be_resolve_output_save_path <- function(selected) {
 be_app_server <- function(
   shared_root = NULL,
   export_runner = run_export,
-  notification_runner = shiny::showNotification
+  notification_runner = shiny::showNotification,
+  job_starter = if (identical(export_runner, run_export)) {
+    be_start_export_job
+  } else {
+    NULL
+  }
 ) {
   function(input, output, session) {
     roots <- be_shiny_roots()
@@ -188,6 +179,7 @@ be_app_server <- function(
     export_busy <- shiny::reactiveVal(FALSE)
     export_busy_message <- shiny::reactiveVal(NULL)
     export_error_message <- shiny::reactiveVal(NULL)
+    active_job <- shiny::reactiveVal(NULL)
 
     resolved_shared_root <- shared_root %||% be_load_shared_root() %||% ""
     be_update_output_path(session, be_default_output_path())
@@ -206,90 +198,30 @@ be_app_server <- function(
       be_update_domain_selection(session, unname(be_domain_choices()))
     })
 
-    shiny::observeEvent(input$run_export_btn, {
-      if (isTRUE(export_busy())) {
-        status_log("Export request ignored: an export is already running.")
-        return()
-      }
-
-      spec <- be_default_export_spec(shared_root = resolved_shared_root)
-      spec$cohort$years <- input$years
-      spec$cohort$participant_ids <- input$participant_ids
-      spec$domains <- be_selected_domains_from_input(input)
-      spec$options$cat_labels <- input$cat_labels
-      spec$output$path <- input$output_path
-      parallel_workers <- be_app_parallel_workers()
-
-      export_busy(TRUE)
-      live_log("Export started.")
-      be_send_live_log_line(session, "Export started.")
-      export_busy_message(
-        "Export in progress. Keep this window open until the result appears."
+    append_live_log <- function(line) {
+      lines <- c(
+        strsplit(shiny::isolate(live_log()), "\n", fixed = TRUE)[[1]],
+        line
       )
-      export_error_message(NULL)
-      status_log(
-        "Export started. Preparing shared snapshots and export output."
-      )
-      append_live_log <- function(line) {
-        lines <- c(strsplit(live_log(), "\n", fixed = TRUE)[[1]], line)
-        live_log(paste(tail(lines, 300), collapse = "\n"))
-        be_send_live_log_line(session, line)
-        invisible(line)
-      }
-      log_callback <- function(entry, log_path) {
-        append_live_log(be_format_export_log_entry(entry))
-      }
-      be_set_button_busy_state(
-        session = session,
-        id = "run_export_btn",
-        busy = TRUE,
-        idle_label = "Run export",
-        busy_label = "Export running..."
-      )
+      live_log(paste(tail(lines, 300), collapse = "\n"))
+      be_send_live_log_line(session, line)
+      invisible(line)
+    }
+    finish_export <- function(result) {
       on.exit(
         {
           export_busy(FALSE)
           export_busy_message(NULL)
           be_set_button_busy_state(
-            session = session,
-            id = "run_export_btn",
-            busy = FALSE,
-            idle_label = "Run export",
-            busy_label = "Export running..."
+            session,
+            "run_export_btn",
+            FALSE,
+            "Run export",
+            "Export running..."
           )
         },
         add = TRUE
       )
-
-      result <- tryCatch(
-        {
-          shiny::withProgress(
-            message = "Running export",
-            detail = "Preparing export inputs.",
-            value = 0,
-            {
-              shiny::incProgress(
-                0.2,
-                detail = "Reading snapshots and assembling the export."
-              )
-              result <- be_call_export_runner(
-                export_runner = export_runner,
-                spec = spec,
-                refresh_mode = "auto",
-                parallel_workers = parallel_workers,
-                log_callback = log_callback
-              )
-              shiny::incProgress(
-                0.8,
-                detail = "Finalizing files and manifest."
-              )
-              result
-            }
-          )
-        },
-        error = function(err) err
-      )
-
       if (inherits(result, "error")) {
         error_message <- conditionMessage(result)
         export_error_message(error_message)
@@ -308,6 +240,83 @@ be_app_server <- function(
         } else {
           append_live_log(sprintf("Export completed: %s", result$output))
         }
+      }
+    }
+    session$onSessionEnded(function() {
+      job <- shiny::isolate(active_job())
+      if (!is.null(job)) job$cancel()
+    })
+    shiny::observe({
+      job <- active_job()
+      if (is.null(job)) {
+        return()
+      }
+      update <- tryCatch(job$poll(), error = function(error) {
+        list(done = TRUE, lines = character(), result = error)
+      })
+      for (line in update$lines) {
+        append_live_log(line)
+      }
+      if (isTRUE(update$done)) {
+        active_job(NULL)
+        job$cleanup()
+        finish_export(update$result)
+      } else {
+        shiny::invalidateLater(100, session)
+      }
+    })
+
+    shiny::observeEvent(input$run_export_btn, {
+      if (isTRUE(export_busy())) {
+        status_log("Export request ignored: an export is already running.")
+        return()
+      }
+      spec <- be_default_export_spec(shared_root = resolved_shared_root)
+      spec$cohort$years <- input$years
+      spec$cohort$participant_ids <- input$participant_ids
+      spec$domains <- be_selected_domains_from_input(input)
+      spec$options$cat_labels <- input$cat_labels
+      spec$output$path <- input$output_path
+      parallel_workers <- be_app_parallel_workers()
+      export_busy(TRUE)
+      live_log("Export started.")
+      be_send_live_log_line(session, "Export started.")
+      export_busy_message(
+        "Export in progress. Keep this window open until the result appears."
+      )
+      export_error_message(NULL)
+      status_log(
+        "Export started. Preparing shared snapshots and export output."
+      )
+      be_set_button_busy_state(
+        session,
+        "run_export_btn",
+        TRUE,
+        "Run export",
+        "Export running..."
+      )
+      if (is.function(job_starter)) {
+        job <- tryCatch(
+          job_starter(spec = spec, parallel_workers = parallel_workers),
+          error = function(error) error
+        )
+        if (inherits(job, "error")) finish_export(job) else active_job(job)
+      } else {
+        # Synchronous injection remains available for existing server tests and
+        # custom in-process runners; the production default is a background job.
+        result <- tryCatch(
+          be_call_export_runner(
+            export_runner,
+            spec,
+            "auto",
+            parallel_workers,
+            log_callback = function(entry, log_path) {
+              append_live_log(be_format_export_log_entry(entry))
+            }
+          ),
+          error = function(error) error
+        )
+        finish_export(result)
       }
     })
 

@@ -17,6 +17,7 @@ Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.2
 Imports:
     bslib,
+    callr,
     crew,
     data.table,
     filelock,
@@ -26,7 +27,6 @@ Imports:
     shinyFiles,
     targets
 Suggests:
-    callr,
     testthat,
     withr
 Config/testthat/edition: 3
