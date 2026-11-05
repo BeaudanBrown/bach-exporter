@@ -19,7 +19,7 @@ be_read_export_job_messages <- function(path) {
 
 be_start_export_job <- function(
   spec,
-  parallel_workers = 1L,
+  parallel_workers = be_default_export_parallel_workers(),
   timeout_seconds = getOption("bachExporter.export_timeout_seconds", 1200)
 ) {
   if (

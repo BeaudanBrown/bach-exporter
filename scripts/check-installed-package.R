@@ -55,7 +55,9 @@ main <- function() {
       root = file.path(workspace, "share"),
       benchmark = benchmark
     ),
-    libpath = libraries
+    libpath = libraries,
+    system_profile = FALSE,
+    user_profile = FALSE
   )
   results <- lapply(
     if (benchmark) c(1L, 2L, 4L) else c(1L, 2L),
@@ -71,6 +73,7 @@ main <- function() {
           api <- asNamespace("bachExporter")
           options(
             warn = 2,
+            bachExporter.parallel_workers = workers,
             bachExporter.local_cache_dir = file.path(
               workspace,
               paste0("cache-", workers)
@@ -133,20 +136,59 @@ main <- function() {
             store = store
           )
           largest <- metadata[order(metadata$bytes, decreasing = TRUE), ]
+          summary <- data.frame(
+            workers = workers,
+            cold_seconds = cold,
+            warm_seconds = warm,
+            parent_heap_max_mb = sum(gc()[, 6]),
+            serialized_bytes = sum(metadata$bytes, na.rm = TRUE)
+          )
+          # Exercise the installed-package branch of the production job API,
+          # including inherited worker configuration and a genuinely cold store.
+          options(
+            bachExporter.local_cache_dir = file.path(
+              workspace,
+              paste0("job-cache-", workers)
+            )
+          )
+          job_spec <- spec
+          job_spec$output$path <- file.path(
+            workspace,
+            paste0("job-result-", workers, ".csv")
+          )
+          job <- api$be_start_export_job(job_spec, timeout_seconds = 120)
+          on.exit(job$cleanup(), add = TRUE)
+          messages <- character()
+          repeat {
+            polled <- job$poll()
+            messages <- c(messages, polled$lines)
+            if (isTRUE(polled$done)) {
+              break
+            }
+            Sys.sleep(0.05)
+          }
+          if (inherits(polled$result, "error")) {
+            stop(polled$result)
+          }
+          stopifnot(
+            identical(first, api$be_read_csv(polled$result$output)),
+            !any(grepl("Retrying in serial", messages, fixed = TRUE)),
+            any(grepl(
+              if (workers > 1L) "pipeline with crew" else "pipeline in serial",
+              messages,
+              fixed = TRUE
+            ))
+          )
           list(
             data = first,
-            summary = data.frame(
-              workers = workers,
-              cold_seconds = cold,
-              warm_seconds = warm,
-              parent_heap_max_mb = sum(gc()[, 6]),
-              serialized_bytes = sum(metadata$bytes, na.rm = TRUE)
-            ),
+            summary = summary,
             largest_targets = utils::head(largest, 5L)
           )
         },
         args = list(workspace = workspace, workers = workers),
         libpath = libraries,
+        system_profile = FALSE,
+        user_profile = FALSE,
         show = TRUE,
         timeout = 300
       )
@@ -155,7 +197,9 @@ main <- function() {
   for (result in results) {
     stopifnot(identical(result$data, results[[1]]$data))
   }
-  cat("Installed package: serial/warm-cache/crew equivalence PASS\n")
+  cat(
+    "Installed package: serial/warm-cache/crew/background-job equivalence PASS\n"
+  )
   cat("Synthetic input:", shape$rows, "rows x", shape$columns, "columns\n")
   print(do.call(rbind, lapply(results, `[[`, "summary")), row.names = FALSE)
   cat("Heap figures cover the main R process, not aggregate crew memory.\n")

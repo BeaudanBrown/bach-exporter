@@ -99,7 +99,7 @@ be_call_export_runner <- function(
   export_runner,
   spec,
   refresh_mode,
-  parallel_workers = 1L,
+  parallel_workers = be_default_export_parallel_workers(),
   log_callback = NULL
 ) {
   args <- list(
