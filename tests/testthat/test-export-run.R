@@ -3469,7 +3469,7 @@ test_that("targets script writer configures crew when parallel workers are reque
   script_lines <- readLines(script_path, warn = FALSE)
 
   expect_true(any(grepl(
-    "crew::crew_controller_local\\(workers = 2L\\)",
+    "crew::crew_controller_local\\(workers = 2L,",
     script_lines
   )))
 })

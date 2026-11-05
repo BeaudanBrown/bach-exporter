@@ -6,6 +6,7 @@ required_packages <- c(
   "tarchetypes",
   "crew",
   "data.table",
+  "filelock",
   "future",
   "qs2",
   "dotenv",

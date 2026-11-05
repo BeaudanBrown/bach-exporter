@@ -75,7 +75,8 @@ be_export_input_targets <- function(spec, shared_root) {
     targets::tar_target_raw(
       paste0("input_", name),
       substitute(be_input_version(path), list(path = paths[[name]])),
-      cue = targets::tar_cue(mode = "always")
+      cue = targets::tar_cue(mode = "always"),
+      deployment = "main"
     )
   })
   selected <- be_export_required_inputs(spec)

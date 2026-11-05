@@ -28,6 +28,7 @@
           bslib
           crew
           data_table
+          filelock
           dotenv
           future
           ggplot2
@@ -180,6 +181,7 @@
               tarchetypes
               crew
               data_table
+              filelock
               future
               qs2
               languageserver

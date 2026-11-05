@@ -19,12 +19,14 @@ Imports:
     bslib,
     crew,
     data.table,
+    filelock,
     jsonlite,
     qs2,
     shiny,
     shinyFiles,
     targets
 Suggests:
+    callr,
     testthat,
     withr
 Config/testthat/edition: 3

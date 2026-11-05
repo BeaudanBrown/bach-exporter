@@ -199,42 +199,50 @@ be_target_graph <- function(
     targets::tar_target(
       export_source,
       be_export_manifest_source(spec$source),
-      cue = targets::tar_cue(mode = "always")
+      cue = targets::tar_cue(mode = "always"),
+      deployment = "main"
     ),
     targets::tar_target(
       export_shared_root,
       shared_root,
-      cue = targets::tar_cue(mode = "always")
+      cue = targets::tar_cue(mode = "always"),
+      deployment = "main"
     ),
     targets::tar_target(
       export_refresh_mode,
       refresh_mode,
-      cue = targets::tar_cue(mode = "always")
+      cue = targets::tar_cue(mode = "always"),
+      deployment = "main"
     ),
     targets::tar_target(
       export_cohort_years,
       spec$cohort$years %||% NULL,
-      cue = targets::tar_cue(mode = "always")
+      cue = targets::tar_cue(mode = "always"),
+      deployment = "main"
     ),
     targets::tar_target(
       export_participant_ids_input,
       spec$cohort$participant_ids %||% NULL,
-      cue = targets::tar_cue(mode = "always")
+      cue = targets::tar_cue(mode = "always"),
+      deployment = "main"
     ),
     targets::tar_target(
       export_subset_file,
       spec$cohort$subset_file %||% NULL,
-      cue = targets::tar_cue(mode = "always")
+      cue = targets::tar_cue(mode = "always"),
+      deployment = "main"
     ),
     targets::tar_target(
       export_cat_labels,
       spec$options$cat_labels %||% "named",
-      cue = targets::tar_cue(mode = "always")
+      cue = targets::tar_cue(mode = "always"),
+      deployment = "main"
     ),
     targets::tar_target(
       export_domains,
       unique(spec$domains %||% character()),
-      cue = targets::tar_cue(mode = "always")
+      cue = targets::tar_cue(mode = "always"),
+      deployment = "main"
     ),
     targets::tar_target(
       export_output,
@@ -242,7 +250,8 @@ be_target_graph <- function(
         format = spec$output$format %||% "csv",
         path = spec$output$path %||% NULL
       ),
-      cue = targets::tar_cue(mode = "always")
+      cue = targets::tar_cue(mode = "always"),
+      deployment = "main"
     ),
     targets::tar_target(
       export_participant_ids,
@@ -259,8 +268,7 @@ be_target_graph <- function(
       {
         input_exclusions
         be_read_exclusions(export_shared_root)
-      },
-      cue = targets::tar_cue(mode = "always")
+      }
     ),
     targets::tar_target(
       export_redcap_rules,

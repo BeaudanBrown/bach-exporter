@@ -105,15 +105,9 @@ be_default_export_parallel_workers <- function() {
     }
   }
 
-  cores <- tryCatch(
-    parallel::detectCores(logical = TRUE),
-    error = function(err) NA_integer_
-  )
-  if (is.na(cores) || cores <= 1L) {
-    return(1L)
-  }
-
-  max(1L, as.integer(cores) - 1L)
+  # Small, wide exports are often serialization-bound. Enable extra workers
+  # explicitly after benchmarking rather than spawning all available cores.
+  1L
 }
 
 be_normalize_export_parallel_workers <- function(workers = NULL) {
@@ -143,6 +137,8 @@ be_resolve_export_pipeline_project_root <- function(project_root, shared_root) {
 }
 
 be_run_targets_make_with_log <- function(tar_make_args, log_path = NULL) {
+  restore_threads <- be_export_thread_budget()
+  on.exit(restore_threads(), add = TRUE)
   if (isTRUE(tar_make_args$use_crew)) {
     old_r_libs <- Sys.getenv("R_LIBS", unset = NA_character_)
     Sys.setenv(R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep))
@@ -335,6 +331,8 @@ be_run_export_pipeline <- function(
     "export-pipeline"
   )
   dir.create(targets_dir, recursive = TRUE, showWarnings = FALSE)
+  lock <- be_acquire_export_lock(file.path(targets_dir, "export.lock"))
+  on.exit(filelock::unlock(lock), add = TRUE)
 
   script_path <- be_targets_script_path(targets_dir)
   store_path <- be_targets_store_path(targets_dir)
