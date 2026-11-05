@@ -273,23 +273,34 @@ be_target_graph <- function(
     ),
     targets::tar_target(
       export_participant_ids,
-      be_resolve_cohort_ids_from_inputs(
-        participant_ids = export_participant_ids_input,
-        subset_file = export_subset_file
-      )
+      {
+        input_subset
+        be_resolve_cohort_ids_from_inputs(
+          participant_ids = export_participant_ids_input,
+          subset_file = export_subset_file
+        )
+      }
     ),
     targets::tar_target(
       export_exclusions,
-      be_read_exclusions(export_shared_root),
+      {
+        input_exclusions
+        be_read_exclusions(export_shared_root)
+      },
       cue = targets::tar_cue(mode = "always")
     ),
     targets::tar_target(
       export_raw_redcap,
-      be_read_redcap_snapshot(export_shared_root, export_exclusions)
+      {
+        input_redcap_raw
+        be_read_redcap_snapshot(export_shared_root, export_exclusions)
+      }
     ),
     targets::tar_target(
       export_labels_redcap,
       if (identical(export_cat_labels, "named")) {
+        input_redcap_labels
+        input_redcap_raw
         be_read_redcap_labels_snapshot(export_shared_root, export_exclusions)
       } else {
         NULL
@@ -309,22 +320,31 @@ be_target_graph <- function(
     ),
     targets::tar_target(
       export_snapshot_index,
-      be_read_snapshot_index_safe(export_shared_root)
+      {
+        input_snapshot_index
+        be_read_snapshot_index_safe(export_shared_root)
+      }
     ),
     targets::tar_target(
       export_snapshot_metadata_redcap,
-      be_read_snapshot_metadata_safe(
-        export_shared_root,
-        "redcap"
-      )
+      {
+        input_redcap_metadata
+        be_read_snapshot_metadata_safe(export_shared_root, "redcap")
+      }
     ),
     targets::tar_target(
       export_snapshot_metadata_psg,
-      be_read_snapshot_metadata_safe(export_shared_root, "psg")
+      {
+        input_psg_metadata
+        be_read_snapshot_metadata_safe(export_shared_root, "psg")
+      }
     ),
     targets::tar_target(
       export_snapshot_metadata_biomarkers,
-      be_read_snapshot_metadata_safe(export_shared_root, "biomarkers")
+      {
+        input_biomarkers_metadata
+        be_read_snapshot_metadata_safe(export_shared_root, "biomarkers")
+      }
     ),
     targets::tar_target(
       export_participant_redcap,
@@ -427,7 +447,10 @@ be_target_graph <- function(
       ),
       targets::tar_target(
         export_ses_lookup,
-        be_read_ses_lookup(export_shared_root)
+        {
+          input_ses
+          be_read_ses_lookup(export_shared_root)
+        }
       ),
       targets::tar_target(
         export_ses,
@@ -441,15 +464,24 @@ be_target_graph <- function(
       ),
       targets::tar_target(
         export_aria_lookup,
-        be_read_aria_lookup(export_shared_root)
+        {
+          input_aria
+          be_read_aria_lookup(export_shared_root)
+        }
       ),
       targets::tar_target(
         export_mri_lookup,
-        be_read_mri_lookup(export_shared_root)
+        {
+          input_mri
+          be_read_mri_lookup(export_shared_root)
+        }
       ),
       targets::tar_target(
         export_raw_biomarkers,
-        be_read_biomarkers_snapshot(export_shared_root, export_exclusions)
+        {
+          input_biomarkers_raw
+          be_read_biomarkers_snapshot(export_shared_root, export_exclusions)
+        }
       ),
       targets::tar_target(
         export_biomarkers_wide,
@@ -464,7 +496,10 @@ be_target_graph <- function(
       ),
       targets::tar_target(
         export_psg_lookup,
-        be_read_psg_lookup(export_shared_root)
+        {
+          input_psg_raw
+          be_read_psg_lookup(export_shared_root)
+        }
       ),
       targets::tar_target(
         export_psg_external_base,
@@ -478,12 +513,16 @@ be_target_graph <- function(
       ),
       targets::tar_target(
         export_psg_powerspec_wide,
-        be_read_psg_powerspec_wide(export_shared_root)
+        {
+          input_psg_powerspec
+          be_read_psg_powerspec_wide(export_shared_root)
+        }
       )
     )
   )
 
   c(
+    be_export_input_targets(spec, shared_root),
     shared_targets,
     domain_targets,
     list(
@@ -559,7 +598,8 @@ be_target_graph <- function(
           refresh_mode = export_refresh_mode,
           snapshot_metadata = snapshot_metadata,
           execution_mode = "targets",
-          exclusions_applied = export_exclusion_audit
+          exclusions_applied = export_exclusion_audit,
+          input_versions = export_input_versions
         )
       )
     )

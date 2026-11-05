@@ -13,7 +13,8 @@ be_build_export_manifest <- function(
   refresh_mode = "auto",
   snapshot_metadata = NULL,
   execution_mode = "targets",
-  exclusions_applied = list()
+  exclusions_applied = list(),
+  input_versions = list()
 ) {
   if (is.null(snapshot_metadata)) {
     snapshot_metadata <- be_collect_snapshot_metadata(shared_root)
@@ -31,6 +32,7 @@ be_build_export_manifest <- function(
     refresh_mode = refresh_mode,
     execution_mode = execution_mode,
     exclusions_applied = exclusions_applied,
+    input_versions = input_versions,
     shared_root = spec$shared$root,
     build_id = shared_paths$build_id,
     snapshot_metadata = snapshot_metadata,
@@ -436,14 +438,14 @@ be_run_export_pipeline <- function(
     )
   }
 
+  manifest <- targets::tar_read(export_manifest, store = store_path)
+  be_assert_input_versions(manifest$input_versions)
+
   list(
     export_df = targets::tar_read(
       export_data,
       store = store_path
     ),
-    manifest = targets::tar_read(
-      export_manifest,
-      store = store_path
-    )
+    manifest = manifest
   )
 }
