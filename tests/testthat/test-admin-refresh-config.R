@@ -118,7 +118,7 @@ test_that("admin refresh dotenv loader populates environment variables", {
         if (is.na(env_value)) {
           Sys.unsetenv(env_name)
         } else {
-          Sys.setenv(structure(env_value, names = env_name))
+          do.call(Sys.setenv, stats::setNames(list(env_value), env_name))
         }
       }
     },
